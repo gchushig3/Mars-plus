@@ -1,11 +1,11 @@
 # Exports the site data consumed by app/ (see STACK_Y_ARQUITECTURA.md, section 4).
 # Inputs: data/ (raw + processed) and config/. Output: app/data/sites/jezero-issole/
 # AI-assisted (Claude; changes with Cursor, used by Henry). Reviewed by the MARS+ team.
-param([switch]$ManifestOnly)
+param([switch]$ManifestOnly, [string]$SiteId = 'jezero-issole')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\common\config.ps1')
-$cfg = Get-MarsConfig
+$cfg = Get-MarsConfig $SiteId
 $repo = $cfg.Root; $mp = $cfg.Params; $site = $cfg.Site; $raw = $site.rawData
 . (Join-Path $PSScriptRoot 'site-manifest.ps1')
 $outDir = Join-Path $repo ("app\data\sites\" + $site.id)
@@ -131,26 +131,33 @@ $geoFeatures = foreach ($f in $geoIn.features) {
 }
 Write-Utf8NoBom (Join-Path $outDir 'geology.geojson') ('{"type":"FeatureCollection","source":"Stack et al. 2020, Space Sci. Rev. (Mars 2020 Science Team photogeologic map)","features":[' + ($geoFeatures -join ',') + ']}')
 
-# --- weather (MEDA) ---
-Write-Step 'Weather'
-function NumOrNull($v) { if ($null -eq $v -or "$v" -eq '') { return 'null' } return ([double]$v).ToString('0.0', $inv) }
-$med = Import-Csv (Resolve-RepoPath $repo $raw.weatherTypical)
-$hours = foreach ($r in $med) {
-  '{"h":' + [int]$r.hour + ',"typical":{"tempC":' + (NumOrNull $r.typical_temp_c) + ',"windMs":' + (NumOrNull $r.typical_wind_ms) + '},"worst":{"tempC":' + (NumOrNull $r.worst_temp_c) + ',"windMs":' + (NumOrNull $r.worst_wind_ms) + '},"storm":{"tempC":' + (NumOrNull $r.storm_temp_c) + ',"windMs":' + (NumOrNull $r.storm_wind_ms) + '},"gustMaxMs":' + (NumOrNull $r.gust_max_ms) + ',"sols":' + [int]$r.sols + '}'
-}
-Write-Utf8NoBom (Join-Path $outDir 'weather-issole.json') ('{"site":"Issole","sols":"286-339 (typical/worst exclude the dust storm, sols 313-317)","source":"MEDA derived TIRS/WS, NASA PDS Atmospheres (DOI 10.17189/1522849)","note":"Ground temperature from TIRS upward LW irradiance, emissivity 0.99. Hours are local true solar time (LTST).","hours":[' + ($hours -join ',') + ']}')
+# Conditions from the same crater (MEDA) and explicit Gale reference (RAD).
+if ($SiteId -eq 'jezero-rimplas') {
+  foreach ($name in 'weather-issole.json','radiation-oct2021.json') {
+    Copy-Item -LiteralPath (Join-Path $repo ('app\data\sites\' + $site.sharedConditionsSite + '\' + $name)) -Destination (Join-Path $outDir $name) -Force
+  }
+} else {
+  # --- weather (MEDA) ---
+  Write-Step 'Weather'
+  function NumOrNull($v) { if ($null -eq $v -or "$v" -eq '') { return 'null' } return ([double]$v).ToString('0.0', $inv) }
+  $med = Import-Csv (Resolve-RepoPath $repo $raw.weatherTypical)
+  $hours = foreach ($r in $med) {
+    '{"h":' + [int]$r.hour + ',"typical":{"tempC":' + (NumOrNull $r.typical_temp_c) + ',"windMs":' + (NumOrNull $r.typical_wind_ms) + '},"worst":{"tempC":' + (NumOrNull $r.worst_temp_c) + ',"windMs":' + (NumOrNull $r.worst_wind_ms) + '},"storm":{"tempC":' + (NumOrNull $r.storm_temp_c) + ',"windMs":' + (NumOrNull $r.storm_wind_ms) + '},"gustMaxMs":' + (NumOrNull $r.gust_max_ms) + ',"sols":' + [int]$r.sols + '}'
+  }
+  Write-Utf8NoBom (Join-Path $outDir 'weather-issole.json') ('{"site":"Issole","sols":"286-339 (typical/worst exclude the dust storm, sols 313-317)","source":"MEDA derived TIRS/WS, NASA PDS Atmospheres (DOI 10.17189/1522849)","note":"Ground temperature from TIRS upward LW irradiance, emissivity 0.99. Hours are local true solar time (LTST).","hours":[' + ($hours -join ',') + ']}')
 
-# --- radiation (RAD, detector E) ---
-Write-Step 'Radiation'
-$radRows = Import-Csv (Resolve-RepoPath $repo $raw.radiation) | Where-Object { $_.dose_E_uGy_h -ne '' -and [double]$_.dose_E_uGy_h -ge 0 }
-$isEvent = { param($u) $u.StartsWith('2021-301') -or $u.StartsWith('2021-302') }
-$bg = @($radRows | Where-Object { -not (& $isEvent $_.utc) } | ForEach-Object { [double]$_.dose_E_uGy_h }) | Measure-Object -Average
-$ev = @($radRows | Where-Object { & $isEvent $_.utc } | ForEach-Object { [double]$_.dose_E_uGy_h }) | Measure-Object -Average -Maximum
-$series = ($radRows | ForEach-Object { '["' + $_.utc + '",' + ([double]$_.dose_E_uGy_h).ToString('0.00', $inv) + ']' }) -join ','
-$radJson = '{"source":"MSL RAD RDR, NASA PDS PPI (detector E), Gale crater","unit":"uGy/h (absorbed dose)","backgroundUGyH":' + $bg.Average.ToString('0.00', $inv) +
-  ',"event":{"label":"Solar particle event of 28 Oct 2021 (first ground-level event seen on Earth, Moon and Mars)","days":["2021-301","2021-302"],"meanUGyH":' + $ev.Average.ToString('0.00', $inv) + ',"maxUGyH":' + $ev.Maximum.ToString('0.00', $inv) +
-  '},"note":"Reference rate from Gale crater; Jezero is higher (less atmosphere above), so local dose would be somewhat larger.","series":[' + $series + ']}'
-Write-Utf8NoBom (Join-Path $outDir 'radiation-oct2021.json') $radJson
+  # --- radiation (RAD, detector E) ---
+  Write-Step 'Radiation'
+  $radRows = Import-Csv (Resolve-RepoPath $repo $raw.radiation) | Where-Object { $_.dose_E_uGy_h -ne '' -and [double]$_.dose_E_uGy_h -ge 0 }
+  $isEvent = { param($u) $u.StartsWith('2021-301') -or $u.StartsWith('2021-302') }
+  $bg = @($radRows | Where-Object { -not (& $isEvent $_.utc) } | ForEach-Object { [double]$_.dose_E_uGy_h }) | Measure-Object -Average
+  $ev = @($radRows | Where-Object { & $isEvent $_.utc } | ForEach-Object { [double]$_.dose_E_uGy_h }) | Measure-Object -Average -Maximum
+  $series = ($radRows | ForEach-Object { '["' + $_.utc + '",' + ([double]$_.dose_E_uGy_h).ToString('0.00', $inv) + ']' }) -join ','
+  $radJson = '{"source":"MSL RAD RDR, NASA PDS PPI (detector E), Gale crater","unit":"uGy/h (absorbed dose)","backgroundUGyH":' + $bg.Average.ToString('0.00', $inv) +
+    ',"event":{"label":"Solar particle event of 28 Oct 2021 (first ground-level event seen on Earth, Moon and Mars)","days":["2021-301","2021-302"],"meanUGyH":' + $ev.Average.ToString('0.00', $inv) + ',"maxUGyH":' + $ev.Maximum.ToString('0.00', $inv) +
+    '},"note":"Reference rate from Gale crater; Jezero is higher (less atmosphere above), so local dose would be somewhat larger.","series":[' + $series + ']}'
+  Write-Utf8NoBom (Join-Path $outDir 'radiation-oct2021.json') $radJson
+}
 
 # --- rover photos for the stops (selected in config/site.*.json, credited NASA/JPL-Caltech) ---
 Write-Step 'Rover photos'
@@ -158,13 +165,14 @@ $photoDir = Join-Path $repo 'app\assets\rover'
 New-Item -ItemType Directory -Force $photoDir | Out-Null
 foreach ($ph in $site.photos) {
   $srcPhoto = Join-Path (Resolve-RepoPath $repo $raw.roverImagesDir) $ph.source
+  if ($SiteId -eq 'jezero-rimplas' -and (Test-Path (Join-Path $photoDir $ph.file))) { continue }
   if (-not (Test-Path $srcPhoto)) { throw "Rover photo not found: $($ph.source) (run download-rover-images.ps1)" }
   Copy-Item $srcPhoto (Join-Path $photoDir $ph.file) -Force
 }
 
 # --- configuration shipped with the app (single source of truth stays in config/) ---
 Copy-Item (Join-Path $repo 'config\model-parameters.json') (Join-Path $repo 'app\data\model-parameters.json') -Force
-Copy-Item (Join-Path $repo 'config\site.jezero-issole.json') (Join-Path $outDir 'site.json') -Force
+Copy-Item (Join-Path $repo ("config\site.$SiteId.json")) (Join-Path $outDir 'site.json') -Force
 
 # --- manifest ---
 Write-SiteManifest $outDir $site.id $mp.version

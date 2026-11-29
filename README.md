@@ -1,5 +1,7 @@
 # MARS+ — EVA planner for Mars (Jezero crater pilot)
 
+[Continuación V2 y validación](docs/es/continuacion-v2.md)
+
 **NASA Space Apps Challenge 2026 · Interplanetary Survival Guide: Martian Map**
 
 MARS+ is a decision-support prototype for a round-trip traverse from **Octavia E. Butler Landing** to the **Issole outcrop** in Jezero crater. A hypothetical habitat is placed at Perseverance’s real landing site. The modeled 2 m route to the sampling stop is 948 m. MARS+ combines NASA orbital and surface data to plan where to walk, when to leave and what fieldwork fits the selected scenario.

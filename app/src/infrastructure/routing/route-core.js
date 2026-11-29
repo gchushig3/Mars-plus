@@ -7,14 +7,15 @@ import { findPath } from '../../domain/routing/astar.js';
 import { routeStats } from '../../domain/routing/route-stats.js';
 import { checkTraverse } from '../../domain/validation/traverse-check.js';
 import { edgeTime } from '../../domain/terrain/cost.js';
-import { returnField, pathHome } from '../../domain/routing/time-field.js';
+import { returnField, pathHome, corridorMasks } from '../../domain/routing/time-field.js';
 import { viewshedMask } from '../../domain/terrain/viewshed.js';
-import { dustReturnModel } from '../../domain/contingency/return-policy.js';
+import { dustReturnModel, dustPolicy } from '../../domain/contingency/return-policy.js';
 import { nearbyWorkspace } from '../../domain/terrain/workspace.js';
 import { profileSamplePoints } from '../../domain/routing/profile.js';
 
 export function createRouteCore() {
   let grid = null, model = null, fields = null;
+  let corridor = null;
 
   const summary = (path) => {
     const st = routeStats(model, path); // real walking time on the normal cost model
@@ -31,7 +32,7 @@ export function createRouteCore() {
   }
 
   return {
-    init(meta, buffer, params) { grid = new TerrainGrid(meta, buffer); model = buildCostModel(grid, params); fields = null; },
+    init(meta, buffer, params) { grid = new TerrainGrid(meta, buffer); model = buildCostModel(grid, params); fields = null; corridor = null; },
 
     scienceWorkspace(point, radiusM, platformM) {
       return nearbyWorkspace(model, point, radiusM, platformM);
@@ -42,19 +43,34 @@ export function createRouteCore() {
       if (!model) return { ok: false, code: 'notReady' };
       const out = {};
       for (const leg of legs) {
+        const coords = leg.coords;
+        if (!Array.isArray(coords) || coords.length < 2) return { ok: false, code: 'noRoute', legId: leg.id };
         const cells = leg.coords.map(([lon, lat]) => grid.cellOf(lon, lat));
         const cumMin = [0];
+        const spans = [];
+        const invalidCell = (c) => c < 0 || !Number.isFinite(grid.z[c]) ? 'outside' : model.blocked[c] ? 'blocked' : null;
         for (let i = 1; i < cells.length; i++) {
-          const a = cells[i - 1], b = cells[i];
+          const chord = grid.traceSegment(coords[i - 1], coords[i]);
+          const crossed = [cells[i - 1], ...chord.map(({ cell }) => cell), cells[i]];
+          spans.push(chord);
+          const issue = crossed.map(invalidCell).find(Boolean);
+          if (issue) return { ok: false, code: issue, legId: leg.id, edge: i - 1 };
           let s = 0;
-          if (a >= 0 && b >= 0 && a !== b) {
-            const dx = ((b % grid.cols) - (a % grid.cols)) * grid.res * grid.cosLat;
-            const dy = (Math.floor(b / grid.cols) - Math.floor(a / grid.cols)) * grid.res;
-            s = edgeTime(model, a, b, Math.hypot(dx, dy));
+          for (let j = 1; j < crossed.length; j++) {
+            const a = crossed[j - 1], b = crossed[j];
+            if (a === b) continue;
+            const ac = a % grid.cols, bc = b % grid.cols;
+            const ar = Math.floor(a / grid.cols), br = Math.floor(b / grid.cols);
+            const dx = bc - ac, dy = br - ar;
+            if (Math.abs(dx) > 1 || Math.abs(dy) > 1 ||
+                (dx && dy && (model.blocked[ar * grid.cols + bc] || model.blocked[br * grid.cols + ac]))) {
+              return { ok: false, code: 'blocked', legId: leg.id, edge: i - 1 };
+            }
+            s += edgeTime(model, a, b, grid.res * Math.hypot(dx * grid.cosLat, dy));
           }
           cumMin.push(cumMin[i - 1] + s / 60);
         }
-        out[leg.id] = { coords: leg.coords, cumMin };
+        out[leg.id] = { coords, cumMin, spans };
       }
       return { ok: true, legs: out };
     },
@@ -100,6 +116,33 @@ export function createRouteCore() {
       return r.ok ? { ...r, ms: Math.round(performance.now() - t0) } : r;
     },
 
+    /** Compare the same endpoints and measure every candidate with the nominal cost model. */
+    compareRoutes(start, stop, { policy, limitMin, paceFactor }) {
+      if (!model || !fields) return { ok: false, code: 'notReady' };
+      const a = grid.cellOf(start.lon, start.lat), b = grid.cellOf(stop.lon, stop.lat);
+      if (a < 0 || b < 0) return { ok: false, code: 'outside' };
+      const slopeOnly = { ...model, mult: new Float32Array(grid.size).fill(1) };
+      const field = fields[policy];
+      const multiplier = paceFactor * (policy === 'dust' ? dustPolicy(model.params).lowVisibilityPaceFactor : 1);
+      const bounded = { ...model, blocked: model.blocked.map((blocked, i) => Number(Boolean(blocked) || field.travelSeconds[i] * multiplier > limitMin * 60)) };
+      function summaryFor(m, from, to) {
+        const result = findPath(m, from, to);
+        return result ? routeStats(model, result.path) : null;
+      }
+      const rows = [
+        ['slope', slopeOnly], ['nominal', model], ['margin', bounded],
+      ].map(([id, m]) => ({ id, out: summaryFor(m, a, b), back: summaryFor(m, b, a) }));
+      const cellArea = grid.res ** 2 * grid.cosLat;
+      if (corridor?.a !== a || corridor?.b !== b) {
+        const factors = [0.05, 0.10];
+        const masks = corridorMasks(model, a, b, factors);
+        corridor = { a, b, areas: masks.map((mask, i) => ({
+          factor: factors[i], areaM2: mask.reduce((n, v) => n + v, 0) * cellArea,
+        })) };
+      }
+      return { ok: true, rows, corridor: corridor.areas };
+    },
+
     /** Times of several legs under alternative parameters (sensitivity). legs: [{id, from:{lon,lat}, to:{lon,lat}}] */
     legs(legs, params) {
       if (!grid) return { ok: false, code: 'notReady' };
@@ -107,7 +150,7 @@ export function createRouteCore() {
       const out = {};
       for (const leg of legs) {
         const r = routeOn(m, leg.from, leg.to);
-        out[leg.id] = r.ok ? { timeMin: r.stats.timeMin, distanceM: r.stats.distanceM, largeDuneM: r.stats.largeDuneM } : { timeMin: NaN, code: r.code };
+        out[leg.id] = r.ok ? r.stats : { timeMin: NaN, code: r.code };
       }
       return { ok: true, legs: out };
     },

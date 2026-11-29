@@ -76,7 +76,7 @@ export function createProfileDrawer(wrap, { i18n, getProfile, onProbe, onToggle 
     const { t } = i18n;
     const selected = routes.find((r) => r.id === preferredId) ?? routes[0] ?? null;
     routeSel.replaceChildren(...routes.map(({ id, label, leg, name }) =>
-      h('option', { value: id }, t(label, { leg: leg ? t(leg) : '', name }))));
+      h('option', { value: id }, t(label, { leg: leg ? t(leg, { target: i18n.target }) : '', name, target: i18n.target }))));
     routeSel.disabled = !selected;
     if (selected) routeSel.value = selected.id;
     if (!open || (!force && active?.id === selected?.id && active?.coords === selected?.coords)) return;

@@ -31,11 +31,15 @@ export function indexSiteManifest(manifest, siteId, paramsVersion) {
   return files;
 }
 
+async function sha256Hex(buffer) {
+  const digest = await crypto.subtle.digest('SHA-256', buffer);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 /** Verify the exported bytes before parsing or handing them to the Worker. */
 export async function verifySiteAsset(entry, buffer) {
   if (buffer.byteLength !== entry.bytes) throw new Error(`Unexpected size: ${entry.file}`);
-  const digest = await crypto.subtle.digest('SHA-256', buffer);
-  const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const hash = await sha256Hex(buffer);
   if (hash !== entry.sha256) throw new Error(`SHA-256 mismatch: ${entry.file}`);
 }
 
@@ -52,7 +56,7 @@ export function createStaticSiteRepository(baseUrl, siteId) {
   const loadPackage = () => packageData ??= Promise.all([
     getJson(`${baseUrl}model-parameters.json`),
     getJson(`${siteUrl}manifest.json`),
-  ]).then(([params, manifest]) => ({ params, files: indexSiteManifest(manifest, siteId, params.version) }));
+  ]).then(([params, manifest]) => ({ params, manifest, files: indexSiteManifest(manifest, siteId, params.version) }));
   const readAsset = async (path) => {
     const { files } = await loadPackage();
     const entry = files.get(path);
@@ -83,7 +87,16 @@ export function createStaticSiteRepository(baseUrl, siteId) {
       if (site.id !== siteId || terrainMeta.paramsVersion !== params.version) {
         throw new Error('Site or terrain version does not match the package');
       }
-      return { params, site, routes, stops, geology: geology ?? { type: 'FeatureCollection', features: [] },
+      const { manifest } = await loadPackage();
+      const identity = {
+        siteFiles: manifest.files.map(({ file, sha256 }) => [file, sha256]).sort(([a], [b]) => a.localeCompare(b)),
+        params,
+        dust: dust?.jezeroTau ?? null,
+      };
+      const packageVersion = await sha256Hex(new TextEncoder().encode(JSON.stringify(identity)));
+      const enabledPlans = site.planIds ? params.plans.filter(({ id }) => site.planIds.includes(id)) : params.plans;
+      if (!enabledPlans.length) throw new Error('No valid plans for this site');
+      return { params: { ...params, plans: enabledPlans }, site, routes, stops, packageVersion, geology: geology ?? { type: 'FeatureCollection', features: [] },
         geologyUnavailable: !geology, weather, radiation, overlays, terrainMeta, dust };
     },
     loadTerrainBinary: () => readAsset('terrain-2m.bin'),

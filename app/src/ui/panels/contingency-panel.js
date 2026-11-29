@@ -1,6 +1,7 @@
 // AI-assisted (Claude). Reviewed by the MARS+ team.
 // Emergency return: if a dust-storm or solar-particle alert arrives during the walk, how does the crew
 // get home? Used by the person in the habitat; the "astronaut view" shows the minimum the crew would get.
+import { targetOf } from '../../application/scenarios.js';
 import { h, clear } from '../../shared/dom.js';
 import { fmt } from '../../shared/format.js';
 import { planName } from './common.js';
@@ -54,7 +55,7 @@ export function createContingencyPanel(el, { i18n, actions, data }) {
   }
 
   const placeText = (t, p) => p.kind === 'task' ? t('emergency.atStop', { stop: t(`stop.${p.stop}`) })
-    : t('emergency.onLeg', { leg: p.legId === 'custom' ? routeName('custom') : t(`leg.${p.legId}`) });
+    : t('emergency.onLeg', { leg: p.legId === 'custom' ? routeName('custom') : t(`leg.${p.legId}`, { target: targetOf(data.site) }) });
 
   function renderComparison(t, comparison, limit) {
     const value = (min) => {
@@ -92,6 +93,7 @@ export function createContingencyPanel(el, { i18n, actions, data }) {
     astroBtn.disabled = !e.show || !e.result?.choice || e.result.choice.noRoute;
     status.className = `status${e.status === 'error' ? ' bad' : ''}`;
     status.textContent = e.status === 'preparing' ? t('emergency.preparing') : e.status === 'error' ? t('emergency.error')
+      : e.status === 'outside' ? t('emergency.band.unknown') : e.status === 'blocked' ? t('emergency.routeBlocked')
       : e.status === 'unavailable' ? t('emergency.unavailable') : '';
     clear(result); clear(table); farthest.textContent = ''; where.textContent = '';
     tableBlock.hidden = !e.rows?.length;
@@ -125,8 +127,13 @@ export function createContingencyPanel(el, { i18n, actions, data }) {
     if (r?.comparison) result.append(renderComparison(t, r.comparison, prepared.limit));
     const far = e.farthest;
     if (far) {
-      farthest.className = `note${far.overLimit ? ' bad' : ''}`;
-      farthest.textContent = t(far.overLimit ? 'emergency.farthestOver' : 'emergency.farthest', { distance: fmt(far.distanceM), min: fmt(far.timeMin), limit: far.maxMinutes });
+      farthest.className = 'note' + (far.overLimit || far.incomplete || far.unreachable ? ' bad' : '');
+      const details = [];
+      if (far.worst) details.push(t(far.overLimit ? 'emergency.farthestOver' : 'emergency.farthest',
+        { distance: fmt(far.worst.distanceM), min: fmt(far.worst.timeMin, 1), limit: far.maxMinutes }));
+      if (far.incomplete) details.push(t('emergency.marginMissing', { m: fmt(far.unknownM) }));
+      if (far.unreachable) details.push(t('emergency.marginUnreachable', { m: fmt(far.unreachableM) }));
+      farthest.textContent = details.join(' ');
     }
     const stopRows = e.rows ?? [];
     if (stopRows.length) {

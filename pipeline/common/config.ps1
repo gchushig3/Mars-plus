@@ -2,10 +2,10 @@
 # AI-assisted (Claude; changes with Cursor, used by Henry). Reviewed by the MARS+ team.
 Set-StrictMode -Version Latest
 
-function Get-MarsConfig {
+function Get-MarsConfig([ValidateSet('jezero-issole','jezero-rimplas')][string]$SiteId = 'jezero-issole') {
   $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
   $modelParams = Get-Content (Join-Path $repoRoot 'config\model-parameters.json') -Raw | ConvertFrom-Json
-  $siteCfg = Get-Content (Join-Path $repoRoot 'config\site.jezero-issole.json') -Raw | ConvertFrom-Json
+  $siteCfg = Get-Content (Join-Path $repoRoot ("config\site.$SiteId.json")) -Raw | ConvertFrom-Json
   $apiKey = $null
   $envFile = Join-Path $repoRoot '.env'
   if (Test-Path $envFile) {

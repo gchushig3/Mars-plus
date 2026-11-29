@@ -1,9 +1,9 @@
 // AI-assisted (Claude; changes with Cursor, used by Henry). Reviewed by the MARS+ team.
-// The five filters of the plan chain. Each returns null (pass) or {code, values} (fail).
+// Filters of the plan chain, including an optional return requirement. Each returns null (pass) or {code, values} (fail).
 // They run in order and never compensate for each other.
 
 import { legsOfPlan, stopOfTask, taskMinutes } from './tasks.js';
-import { checkWeatherWindow } from '../weather/window.js';
+import { checkWeatherWindow, localHoursForMinutes } from '../weather/window.js';
 import { evaDoseUGy, minutesOutside } from '../radiation/dose.js';
 import { workspaceRejects } from '../terrain/workspace.js';
 
@@ -46,7 +46,8 @@ export function timeFilter(ctx) {
   if (![ctx.travelMin, ctx.workMin, o.airlockMin, o.reserveMin, o.limitMin].every(nonnegative) ||
       !Number.isFinite(o.paceFactor) || o.paceFactor <= 0 ||
       !Number.isFinite(ctx.departure) || ctx.departure < 0 || ctx.departure >= 24) return missing('invalidPlanTime');
-  ctx.totalMin = o.airlockMin + ctx.travelMin + ctx.workMin + o.reserveMin;
+  ctx.nominalMin = o.airlockMin + ctx.travelMin + ctx.workMin;
+  ctx.totalMin = ctx.nominalMin + o.reserveMin;
   if (!Number.isFinite(ctx.totalMin)) return missing('invalidPlanTime');
   if (ctx.totalMin > o.limitMin) return { code: 'overLimit', values: { overMin: Math.ceil(ctx.totalMin - o.limitMin), limitMin: o.limitMin } };
   return null;
@@ -64,7 +65,7 @@ export function weatherFilter(ctx) {
   }
   if (o.dustDataMissing) return missing('noDustData');
   if (!Number.isFinite(o.minGroundTempC) || !nonnegative(o.maxMeanWindMs)) return missing('noWeatherLimits');
-  return checkWeatherWindow(ctx.weather, o.weatherScenario, ctx.departure, ctx.totalMin, o);
+  return checkWeatherWindow(ctx.weather, o.weatherScenario, ctx.departure, localHoursForMinutes(ctx.totalMin) * 60, o);
 }
 
 /** 5 · Radiation: solar particle event alert, then dose = rate x time on the surface.
@@ -82,4 +83,21 @@ export function radiationFilter(ctx) {
   return null;
 }
 
-export const FILTER_CHAIN = [terrainFilter, scienceFilter, timeFilter, weatherFilter, radiationFilter];
+/** 6 · Require a demonstrable way home within the chosen time, or report it as advice. */
+export function returnFilter(ctx) {
+  const { returnPolicy, returnLimitMin, paceFactor } = ctx.options;
+  const policy = returnPolicy === 'dust' ? 'dust' : 'fast';
+  const summary = ctx.returnMargins?.[ctx.plan.id]?.[policy];
+  const timeMin = summary?.worst ? summary.worst.timeMin * paceFactor : null;
+  const values = { timeMin, limit: returnLimitMin };
+  const incomplete = !summary || summary.incomplete || timeMin === null;
+  const unreachable = Boolean(summary?.unreachable);
+  const overLimit = timeMin !== null && timeMin > returnLimitMin;
+  ctx.returnMargin = { ...values, policy, incomplete, unreachable, overLimit };
+  if (returnPolicy !== 'fast' && returnPolicy !== 'dust') return null;
+  if (unreachable) return { code: 'returnUnreachable', values };
+  if (incomplete || !Number.isFinite(returnLimitMin) || returnLimitMin <= 0) return missing('returnUnknown', values);
+  return overLimit ? { code: 'returnOverLimit', values } : null;
+}
+
+export const FILTER_CHAIN = [terrainFilter, scienceFilter, timeFilter, weatherFilter, radiationFilter, returnFilter];

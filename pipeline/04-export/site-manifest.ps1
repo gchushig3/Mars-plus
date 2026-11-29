@@ -13,6 +13,10 @@ function Write-SiteManifest([string]$outDir, [string]$SiteId, [string]$ParamsVer
     'radiation-oct2021.json' = 'MSL RAD, NASA PDS PPI'
     'overlays/base-ortho-2m.png' = 'HiRISE orthomosaic (NASA/JPL/University of Arizona; USGS Mars 2020 TRN)'
   }
+  if ($SiteId -eq 'jezero-rimplas') {
+    $sources['stops.json'] = 'MARS+ workspace search around the Rimplas rover position, NASA MMGIS waypoint 9/2982 (sol 343)'
+    $sources['weather-issole.json'] = 'MEDA, NASA PDS Atmospheres; Issole reference in Jezero, shared with the Issole package'
+  }
   $files = Get-ChildItem $outDir -Recurse -File | Where-Object { $_.Name -ne 'manifest.json' } | Sort-Object FullName
   $entries = foreach ($f in $files) {
     $rel = $f.FullName.Substring($outDir.Length + 1).Replace('\', '/')

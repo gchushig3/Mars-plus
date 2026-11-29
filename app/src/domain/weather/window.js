@@ -12,10 +12,15 @@ export function conditionsAt(weather, scenario, hour) {
 // An instant that lands on an hour boundary is the return (the crew is back inside),
 // so that hour is not part of the window. The epsilon keeps float dust just past an
 // integer hour from pulling the next hour in.
+// Mean sol from NASA GISS Mars24. For these short LTST windows the change in the
+// equation of time is neglected. This scales durations without matching a UTC epoch.
+export const SI_MINUTES_PER_SOL = 24 * 60 * 1.0274912517;
+export const localHoursForMinutes = (minutes) => minutes * 24 / SI_MINUTES_PER_SOL;
+
 const HOUR_EDGE_H = 1e-9;
 
 /**
- * Checks every hour the budgeted EVA overlaps, from departure up to but not including
+ * Accepts elapsed local-solar minutes. Checks every hour the budgeted EVA overlaps, from departure up to but not including
  * an exact return on the hour.
  * @returns {null | {code:string, values:object}} first violation, or null when the window is fine
  */

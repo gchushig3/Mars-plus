@@ -6,8 +6,8 @@ import { applyDustAlert } from '../domain/dust/dust.js';
 import { explainEvaluation } from '../domain/explain/explain.js';
 import { withLargeDuneFactor, largeDuneFactor } from '../domain/terrain/params.js';
 import { legsOfPlan, stopOfTask } from '../domain/plans/tasks.js';
-import { buildTimeline, positionAt, positionAtDistance, checkpoints, chooseReturn, farthestPoint } from '../domain/contingency/contingency.js';
-import { returnBands, sampleItinerary } from '../domain/contingency/return-margin.js';
+import { buildTimeline, positionAt, positionAtDistance, checkpoints, chooseReturn } from '../domain/contingency/contingency.js';
+import { returnBands, sampleItinerary, summarizeMargin } from '../domain/contingency/return-margin.js';
 import { dustPolicy, eventRateUGyH } from '../domain/contingency/return-policy.js';
 import { radDay } from '../domain/radiation/dose.js';
 import { profileOf, indexAtDistance, nearestIndex, gradeAt } from '../domain/routing/profile.js';
@@ -25,6 +25,63 @@ export function createMissionService({ repository, solver }) {
   let returnReady = null;
   let terrainAvailable = false;
   const detourCache = {};
+  const legMarginCache = new WeakMap();
+  let planMargins = null;
+
+  async function ensureReturn() {
+    await solverReady;
+    if (!returnReady) {
+      returnReady = Promise.resolve().then(() => solver.prepareReturn(site.site.points.landing, site.params.visibility))
+        .then((r) => { if (!r.ok) throw new Error(r.code); });
+      returnReady.catch(() => { returnReady = null; });
+    }
+    await returnReady;
+  }
+
+  async function traceMargins(timeline, paceFactor, limit) {
+    await ensureReturn();
+    const samples = sampleItinerary(timeline);
+    const stops = timeline.segments.filter((s) => s.kind === 'task').map((s) => ({
+      stop: s.stop, lon: s.at[0], lat: s.at[1], distanceM: s.distanceM,
+    }));
+    const points = [...samples, ...stops];
+    const times = await solver.returnTimes(points.map(({ lon, lat }) => ({ lon, lat })));
+    if (!times.ok) throw new Error(times.code);
+    const dustFactor = dustPolicy(site.params).lowVisibilityPaceFactor;
+    const factors = { fast: paceFactor, dust: paceFactor * dustFactor };
+    return {
+      bands: Object.fromEntries(Object.entries(factors).map(([key, factor]) => [key, returnBands(samples, times.results, key, factor, limit)])),
+      summaries: Object.fromEntries(Object.entries(factors).map(([key, factor]) => [key, summarizeMargin(points, times.results, key, factor, limit)])),
+    };
+  }
+
+  function legMargin(leg) {
+    if (!leg?.coords?.length) return Promise.resolve({ fast: { incomplete: true }, dust: { incomplete: true } });
+    if (!legMarginCache.has(leg.coords)) {
+      const work = (async () => {
+        const id = 'walk';
+        const tl = await solver.legTimeline([{ id, coords: leg.coords }]);
+        if (!tl.ok) {
+          const issue = { incomplete: tl.code !== 'blocked', unreachable: tl.code === 'blocked' };
+          return { fast: issue, dust: issue };
+        }
+        const timeline = buildTimeline(site.params, { id }, tl.legs, 1, { itinerary: [{ legId: id }] });
+        return (await traceMargins(timeline, 1, site.params.contingency.maxMinutesFromHabitat)).summaries;
+      })();
+      legMarginCache.set(leg.coords, work);
+      work.catch(() => legMarginCache.delete(leg.coords));
+    }
+    return legMarginCache.get(leg.coords);
+  }
+
+  async function aggregateMargins(legs) {
+    const rows = await Promise.all(legs.map(legMargin));
+    return Object.fromEntries(['fast', 'dust'].map((policy) => {
+      const values = rows.map((row) => row[policy]);
+      const worst = values.reduce((max, v) => v.worst && (!max || v.worst.timeMin > max.timeMin) ? v.worst : max, null);
+      return [policy, { worst, incomplete: values.some((v) => v.incomplete), unreachable: values.some((v) => v.unreachable) }];
+    }));
+  }
 
   const planInput = (legs) => ({ params: site.params, legs, stops: site.stops, weather: site.weather, radiation: site.radiation, terrainAvailable });
 
@@ -54,21 +111,50 @@ export function createMissionService({ repository, solver }) {
 
     defaultPlanOptions() { return defaultPlanOptions(site.params); },
 
+    async preparePlanMargins() {
+      if (!terrainAvailable) return;
+      const legs = this.officialLegs();
+      planMargins = Object.fromEntries(await Promise.all(site.params.plans.map(async (plan) =>
+        [plan.id, await aggregateMargins(legsOfPlan(site.params, plan).map((id) => legs[id]))])));
+    },
+
     /** Evaluates every plan x departure through the filter chain and explains the outcome. */
-    evaluate(options, legs = this.officialLegs()) {
+    evaluate(options, legs = null, margins = null) {
+      const returnMargins = legs === null ? planMargins : margins;
+      legs ??= this.officialLegs();
       const applied = applyDustAlert(site.params, site.dust?.jezeroTau, { ...options, dustAlertOverride: null });
       const solarInfo = radDay(site.radiation, options.radiationDay);
-      const evaluation = evaluatePlans(planInput(legs), {
+      const evaluation = evaluatePlans({ ...planInput(legs), returnMargins }, {
         ...applied.options, solarEventAlert: solarInfo.event, solarRateUGyH: solarInfo.event ? solarInfo.peakUGyH : null,
         radiationDataMissing: Boolean(solarInfo.day && (solarInfo.peakUGyH === null || !Array.isArray(site.radiation?.event?.days))),
       });
       return { evaluation, explanation: explainEvaluation(evaluation), dustInfo: applied.dustInfo, solarInfo };
     },
 
+    radiationReplay() {
+      return ['2021-300', '2021-301', '2021-302', '2021-303'].map((day) => radDay(site.radiation, day));
+    },
+
     /** Least-effort route between two points of the pilot area. */
     async computeRoute(a, b) {
       await solverReady;
       return solver.route(a, b);
+    },
+
+    async compareRoutes(options) {
+      await ensureReturn();
+      const sampling = site.params.plans.some(({ tasks }) => tasks.includes('sample'));
+      const stop = sampling ? site.stops.sampling : site.stops.observation;
+      const policy = options.returnPolicy === 'dust' ? 'dust' : 'fast';
+      const result = await solver.compareRoutes(site.site.points.landing, stop, {
+        policy, paceFactor: options.paceFactor, limitMin: options.returnLimitMin,
+      });
+      if (!result.ok) throw new Error(result.code);
+      const straight = this.officialLegs().straight_landing_sampling;
+      const rows = [...result.rows, { id: 'straight', out: straight, back: null }];
+      return { ...result, policy, rows: await Promise.all(rows.map(async (row) => ({
+        ...row, summary: row.out ? (await aggregateMargins([row.out, ...(row.back ? [row.back] : [])]))[policy] : null,
+      }))) };
     },
 
     /** Leg times for each sand factor (computed in the browser over the 2 m grid). Cached by the caller. */
@@ -78,7 +164,9 @@ export function createMissionService({ repository, solver }) {
       const rows = [];
       for (const factor of site.params.sensitivity.largeDuneTimeFactors) {
         const res = await solver.legs(defs, withLargeDuneFactor(site.params, factor));
-        rows.push({ factor, isModel: Math.abs(factor - largeDuneFactor(site.params)) < 1e-9, legs: res.ok ? res.legs : null });
+        const margins = res.ok ? Object.fromEntries(await Promise.all(site.params.plans.map(async (plan) =>
+          [plan.id, await aggregateMargins(legsOfPlan(site.params, plan).map((id) => res.legs[id]))]))) : null;
+        rows.push({ factor, margins, isModel: Math.abs(factor - largeDuneFactor(site.params)) < 1e-9, legs: res.ok ? res.legs : null });
       }
       return rows;
     },
@@ -87,7 +175,7 @@ export function createMissionService({ repository, solver }) {
      * Emergency-return plan for one EVA plan, prepared before leaving: timeline of outside time and
      * the way home (fast and dust-safe) from every checkpoint. Return fields are built once in the Worker.
      */
-    async prepareContingency(routeId, paceFactor, { resM, customCoords, detour } = {}) {
+    async prepareContingency(routeId, paceFactor, { resM, customCoords, detour, limit = site.params.contingency.maxMinutesFromHabitat } = {}) {
       await solverReady;
       const official = this.officialLegs(resM);
       const plan = site.params.plans.find((p) => p.id === routeId);
@@ -103,28 +191,15 @@ export function createMissionService({ repository, solver }) {
         legs = legsOfPlan(site.params, plan).map((id) => ({ id, coords: official[id].coords }));
       }
       const tl = await solver.legTimeline(legs);
-      if (!tl.ok) throw new Error(`legTimeline: ${tl.code}`);
+      if (!tl.ok) return { status: tl.code === 'blocked' ? 'blocked' : 'outside' };
       const timeline = buildTimeline(site.params, plan ?? { id: routeId }, tl.legs, paceFactor, { itinerary, homeEndpoints: !customCoords });
-      if (!returnReady) {
-        returnReady = solver.prepareReturn(site.site.points.landing, site.params.visibility)
-          .then((r) => { if (!r.ok) throw new Error(`prepareReturn: ${r.code}`); return r; });
-        returnReady.catch(() => { returnReady = null; });
-      }
-      await returnReady;
+      await ensureReturn();
       const positions = checkpoints(timeline, site.params.contingency.stepMin).map((m) => positionAt(timeline, m));
       const res = await solver.returnsFrom(positions);
       if (!res.ok) throw new Error(`returnsFrom: ${res.code}`);
       const rows = positions.map((p, i) => ({ ...p, routes: res.results[i] }));
-      const samples = sampleItinerary(timeline);
-      const times = await solver.returnTimes(samples.map(({ lon, lat }) => ({ lon, lat })));
-      if (!times.ok) throw new Error(`returnTimes: ${times.code}`);
-      const limit = site.params.contingency.maxMinutesFromHabitat;
-      const dustFactor = dustPolicy(site.params).lowVisibilityPaceFactor;
-      const bands = {
-        fast: returnBands(samples, times.results, 'fast', paceFactor, limit),
-        dust: returnBands(samples, times.results, 'dust', paceFactor * dustFactor, limit),
-      };
-      return { routeId, paceFactor, timeline, rows, bands, limit };
+      const { bands, summaries } = await traceMargins(timeline, paceFactor, limit);
+      return { routeId, paceFactor, timeline, rows, bands, limit, summaries };
     },
 
     /** Constants used to turn a route into minutes and dose. */
@@ -203,8 +278,9 @@ export function createMissionService({ repository, solver }) {
         const first = base && stopOfTask(site.params, base.tasks[0]);
         const next = { sampling, observation }[first];
         const extraLegs = (base ? legsOfPlan(site.params, base) : []).slice(1).map((id) => ({ id, ...official[id] }));
-        const assess = (after, firstLeg, tasks, remainingLegs = {}) => {
+        const assess = async (after, firstLeg, tasks, remainingLegs = {}) => {
           const legs = { ...remainingLegs, landing_water: out, [`water_${after}`]: firstLeg };
+          const margin = await aggregateMargins([out, firstLeg, ...extraLegs.filter(({ id }) => remainingLegs[id])]);
           const mode = (sample) => {
             if (sample && ws.sampleDocumented === false) return { closest: { reason: { code: 'samplingEvidence' } } };
             const stops = { ...site.stops, water: workspace };
@@ -213,13 +289,12 @@ export function createMissionService({ repository, solver }) {
             const params = { ...site.params, plans: [plan],
               tasks: { ...site.params.tasks, waterPhoto: { minutes: photo, stop: 'water' },
                 waterPhotoSample: { minutes: photo + taskMinutes(site.params, 'sample'), stop: 'water' } } };
-            const { recommended, closest } = evaluatePlans({ ...planInput(legs), params, stops }, evaluation.options);
+            const { recommended, closest } = evaluatePlans({ ...planInput(legs), params, stops, returnMargins: { [plan.id]: margin } }, evaluation.options);
             return { recommended, closest };
           };
           return { photo: mode(false), photoSample: mode(true) };
         };
-        const assessments = next ? assess(first, next, base.tasks, official) : null;
-        const standalone = back ? assess('landing', back, []) : null;
+        const [assessments, standalone] = await Promise.all([next && assess(first, next, base.tasks, official), back && assess('landing', back, [])]);
         const route = (after, firstLeg, trailing, tasks) => {
           const legs = [{ id: `landing_${ws.id}`, coords: out.coords }, { id: `${ws.id}_${after}`, coords: firstLeg.coords }, ...trailing];
           return { legs, itinerary: legs.map(({ id }, i) => ({ legId: id, task: i === 0 ? 'photo' : tasks[i - 1],
@@ -254,14 +329,8 @@ export function createMissionService({ repository, solver }) {
       }));
     },
 
-    /** Farthest checkpoint from the habitat for these alerts, against the configured limit (a warning, not a filter). */
     farthestFromHabitat(prepared, alerts) {
-      const k = this.returnConstants(prepared.paceFactor, alerts.solarRateUGyH);
-      const rows = prepared.rows.map((r) => {
-        const c = chooseReturn(alerts, r.routes, k);
-        return { distanceM: r.distanceM, minute: r.minute, kind: r.kind, stop: r.stop, legId: r.legId, timeMin: c.noRoute ? NaN : c.timeMin };
-      });
-      return farthestPoint(rows, site.params.contingency.maxMinutesFromHabitat);
+      return prepared.summaries[alerts.dust ? 'dust' : 'fast'];
     },
 
     /** Obstacle model checked against Perseverance's real traverse. */

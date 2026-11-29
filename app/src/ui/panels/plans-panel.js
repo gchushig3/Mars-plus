@@ -1,6 +1,7 @@
 // AI-assisted (Claude; changes with Cursor, used by Henry). Reviewed by the MARS+ team.
 // EVA plan chain: controls, GO / NO-GO verdict, deterministic explanation and plan x hour grid.
 import { h, clear } from '../../shared/dom.js';
+import { scenarioId, SCENARIOS } from '../../application/scenarios.js';
 import { fmtHour } from '../../shared/format.js';
 import { reasonText, planName, filterName, statementText } from './common.js';
 import { createDustObservations } from './dust-observations.js';
@@ -13,6 +14,26 @@ export function createPlansPanel(el, { i18n, data, actions }) {
     const { t } = i18n;
     clear(el);
     const o = state.planOptions;
+    ctl.preset = h('select', { onchange: (e) => actions.selectScenario(e.target.value) },
+      Object.keys(SCENARIOS).map((k) => h('option', { value: k }, t(`plans.preset.${k}`))),
+      h('option', { value: 'custom', disabled: true }, t('plans.preset.custom')));
+    ctl.combined = h('p', { class: 'callout warn', hidden: true }, t('plans.combinedNote'));
+    ctl.files = h('p', { class: 'note', role: 'status' });
+    const fileInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async (e) => {
+      try {
+        const file = e.target.files[0];
+        if (!file || file.size > 256000) throw new Error('Scenario size');
+        actions.importScenario(JSON.parse(await file.text()));
+        ctl.files.textContent = t('plans.loadedScenario');
+      } catch { ctl.files.textContent = t('plans.invalidScenario'); }
+      finally { e.target.value = ''; }
+    } });
+    const download = () => {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(actions.exportScenario(), null, 2)], { type: 'application/json' }));
+      const link = h('a', { href: url, download: 'marsplus-' + data.site.id + '.json' });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    };
     ctl.scenario = h('select', { onchange: (e) => actions.setOption({ weatherScenario: e.target.value }) },
       ...['typical', 'worst', 'storm'].map((k) => h('option', { value: k, selected: o.weatherScenario === k }, t(`scenario.${k}`))));
     ctl.dust = h('p', { class: 'note', role: 'status' });
@@ -34,9 +55,16 @@ export function createPlansPanel(el, { i18n, data, actions }) {
         return h('option', { value: day, selected: day === o.radiationDay }, dateFormat.format(new Date(Date.UTC(year, 0, ordinal))));
       }));
     ctl.radNote = h('p', { class: 'note', role: 'status' });
-    ctl.limit = h('input', { type: 'number', min: 60, max: 480, step: 5, value: o.limitMin, onchange: (e) => { const v = Number(e.target.value); if (v >= 60 && v <= 480) actions.setOption({ limitMin: v }); } });
+    ctl.limit = h('input', { type: 'number', min: 60, max: 480, step: 5, value: o.limitMin, onchange: (e) => { const v = Number(e.target.value); if (Number.isInteger(v) && v >= 60 && v <= 480) actions.setOption({ limitMin: v }); } });
     ctl.pace = h('select', { onchange: (e) => actions.setPace(e.target.value) },
       ...['slow', 'normal', 'fast'].map((k) => h('option', { value: k, selected: state.paceKey === k }, t(`pace.${k}`))));
+    ctl.returnPolicy = h('select', { onchange: (e) => actions.setOption({ returnPolicy: e.target.value }) },
+      ['advisory', 'fast', 'dust'].map((k) => h('option', { value: k }, t(`plans.returnPolicy.${k}`))));
+    ctl.returnLimit = h('input', { type: 'number', min: 1, max: 480, step: 1, onchange: (e) => {
+      const value = Number(e.target.value);
+      if (Number.isInteger(value) && value >= 1 && value <= 480) actions.setOption({ returnLimitMin: value });
+      else e.target.value = actions.returnLimit();
+    } });
     verdict = h('div', { class: 'verdict', role: 'status', 'aria-live': 'polite' });
     explainList = h('ul', { class: 'explain' });
     grid = h('table', { class: 'plan-grid' });
@@ -44,6 +72,11 @@ export function createPlansPanel(el, { i18n, data, actions }) {
     el.append(
       h('h2', {}, t('plans.title')),
       h('p', { class: 'lead' }, t('plans.lead')),
+      h('label', { class: 'field' }, t('plans.preset'), ctl.preset), ctl.combined,
+      h('div', { class: 'btn-row' },
+        h('button', { type: 'button', class: 'btn', onclick: download }, t('plans.saveScenario')),
+        h('button', { type: 'button', class: 'btn', onclick: () => fileInput.click() }, t('plans.openScenario')),
+        fileInput), ctl.files,
       h('label', { class: 'field' }, t('plans.scenario'), ctl.scenario),
       h('label', { class: 'field' }, t('plans.dustSol'), ctl.sol),
       ctl.dust, ctl.note, dustObservations.el,
@@ -51,12 +84,14 @@ export function createPlansPanel(el, { i18n, data, actions }) {
       ctl.radNote,
       (ctl.wayBack = h('a', { class: 'callout way-back', href: '#panel-emergency', hidden: true }, t('plans.wayBack'))),
       h('div', { class: 'field' }, h('label', {}, t('plans.limit'), ' ', ctl.limit), h('label', {}, t('plans.pace'), ' ', ctl.pace)),
+      h('label', { class: 'field' }, t('plans.returnPolicy'), ctl.returnPolicy),
+      h('label', { class: 'field' }, t('plans.returnLimit'), ctl.returnLimit),
       verdict, explainList,
       h('div', { class: 'note' }, t('plans.grid')), grid,
       h('div', { class: 'legend' },
         h('span', {}, h('i', { class: 'sw', style: 'background:var(--ok)' }), t('plans.viable')),
         h('span', {}, h('i', { class: 'sw', style: 'background:var(--warn)' }), t('explain.unknown')),
-        ...[1, 2, 3, 4, 5].map((n) => h('span', {}, h('i', { class: 'sw', style: `background:var(--f${n})` }), `${n} ${filterName(i18n, n)}`))),
+        ...[1, 2, 3, 4, 5, 6].map((n) => h('span', {}, h('i', { class: 'sw', style: `background:var(--f${n})` }), `${n} ${filterName(i18n, n)}`))),
     );
     // Sensitivity of the result to the sand assumption
     sensBtn = h('button', { type: 'button', class: 'btn', onclick: actions.runSensitivity }, t('sens.run'));
@@ -92,6 +127,15 @@ export function createPlansPanel(el, { i18n, data, actions }) {
     const { t } = i18n;
     const { evaluation, explanation } = state;
     if (ctl.dust) {
+      const o = state.planOptions;
+      ctl.preset.value = scenarioId(o);
+      ctl.combined.hidden = !(o.dustStormAlert && o.solarEventAlert);
+      ctl.scenario.value = o.weatherScenario;
+      ctl.solar.value = o.radiationDay ?? '';
+      ctl.limit.value = o.limitMin;
+      ctl.pace.value = state.paceKey;
+      ctl.returnPolicy.value = state.planOptions.returnPolicy;
+      ctl.returnLimit.value = state.planOptions.returnLimitMin;
       ctl.sol.value = state.planOptions.dustSol ?? '';
       dustObservations.select(state.planOptions.dustSol);
       ctl.dust.textContent = t(state.dustInfo?.tau == null ? 'plans.dustStatusUnknown' : state.planOptions.dustStormAlert ? 'plans.dustStatusActive' : 'plans.dustStatusBelow');
@@ -101,6 +145,7 @@ export function createPlansPanel(el, { i18n, data, actions }) {
       const radUnavailable = !Number.isFinite(data.radiation?.backgroundUGyH) ||
         data.radiation.backgroundUGyH < 0 || state.planOptions.radiationDataMissing;
       ctl.radNote.textContent = t(solar?.event ? 'plans.radActive' : radUnavailable ? 'reason.noRadiationData' : rate ? 'plans.radOutside' : 'plans.radReference', { rate });
+      if (solar?.count) ctl.radNote.append(' ', t('plans.radCoverage', { count: solar.count, first: solar.firstUtc, last: solar.lastUtc }));
       ctl.wayBack.hidden = !(state.planOptions.dustStormAlert || state.planOptions.solarEventAlert);
     }
     updateSensitivity(state);
@@ -113,6 +158,16 @@ export function createPlansPanel(el, { i18n, data, actions }) {
     verdict.append(h('strong', {}, rec ? t('explain.go') : insufficient ? t('explain.unknown') : t('explain.noGo')),
       h('span', {}, head ? statementText(i18n, head) : ''));
     clear(explainList);
+    if (rec) explainList.append(h('li', {}, t('plans.timeBreakdown', {
+      walk: Math.round(rec.travelMin), work: Math.round(rec.workMin), airlock: rec.airlockMin,
+      reserve: rec.reserveMin, budget: Math.round(rec.totalMin), outside: Math.round(rec.outsideMin),
+    })));
+    const margin = rec?.returnMargin;
+    if (margin) {
+      const reason = margin.unreachable ? 'returnUnreachable' : margin.incomplete ? 'returnUnknown'
+        : margin.overLimit ? 'returnOverLimit' : 'returnWithin';
+      explainList.append(h('li', {}, reasonText(i18n, { code: reason, values: margin }) + '.'));
+    }
     for (const st of explanation) if (st !== head) explainList.append(h('li', {}, statementText(i18n, st)));
 
     clear(grid);

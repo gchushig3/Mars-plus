@@ -1,4 +1,4 @@
-/** Sample each straight edge at intervals no larger than one metre on the ground. */
+/** Take one point in each crossed raster cell. The fallback supports untraced timelines. */
 export function sampleItinerary(timeline) {
   const samples = [];
   for (const leg of timeline.segments.filter(({ kind }) => kind === 'walk')) {
@@ -9,12 +9,11 @@ export function sampleItinerary(timeline) {
       const [lon, lat] = leg.coords[i - 1];
       const [nextLon, nextLat] = leg.coords[i];
       const at = (f) => [lon + f * (nextLon - lon), lat + f * (nextLat - lat)];
-      const count = Math.ceil(length);
-      for (let j = 0; j < count; j++) {
-        const start = j / count, end = (j + 1) / count;
+      const spans = leg.spans?.[i - 1] ?? evenlySpaced(length);
+      for (const { start, end } of spans) {
         const [midLon, midLat] = at((start + end) / 2);
         samples.push({
-          legId: leg.legId, lon: midLon, lat: midLat,
+          legId: leg.legId, lon: midLon, lat: midLat, distanceM: from + (start + end) / 2 * length,
           from: at(start), to: at(end), startM: from + start * length, endM: from + end * length,
         });
       }
@@ -45,4 +44,29 @@ export function returnBands(samples, times, policy, factor, limit) {
     }
   }
   return bands;
+}
+
+/** Reduce the entire itinerary to the worst measured point and the unassessed distance. */
+export function summarizeMargin(samples, times, policy, factor, limit) {
+  let worst = null, unknownM = 0, unreachableM = 0, incomplete = false, unreachable = false;
+  for (const [i, p] of samples.entries()) {
+    const value = times[i]?.[policy];
+    const length = (p.endM ?? 0) - (p.startM ?? 0);
+    if (value == null || Number.isNaN(value)) {
+      unknownM += length;
+      incomplete = true;
+    } else if (!Number.isFinite(value)) {
+      unreachableM += length;
+      unreachable = true;
+    } else {
+      const timeMin = value * factor;
+      if (!worst || timeMin > worst.timeMin) worst = { legId: p.legId, stop: p.stop, distanceM: p.distanceM, timeMin };
+    }
+  }
+  return { worst, unknownM, unreachableM, incomplete, unreachable, maxMinutes: limit, overLimit: Boolean(worst && worst.timeMin > limit) };
+}
+
+function evenlySpaced(length) {
+  const count = Math.ceil(length);
+  return Array.from({ length: count }, (_, j) => ({ start: j / count, end: (j + 1) / count }));
 }

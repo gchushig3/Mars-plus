@@ -28,6 +28,7 @@ const MAP_KEYS = {
   rover: [['layer.rover', lineKey(ROUTE_COLORS.rover, true)]],
   user: [['legend.user', lineKey(ROUTE_COLORS.user)]],
 };
+const ALTERNATIVE_COLORS = { slope: '#bfe189', margin: '#ef93bf' };
 const EMERGENCY_COLORS = { itinerary: '#e0dee0', fast: '#f6c445', dust: '#ff8a5c', alt: '#a6a19e' };
 const emergencyRouteKey = (policy) => policy === 'dust' ? 'emergency.routeDust' : 'emergency.routeFast';
 const RETURN_BANDS = {
@@ -92,6 +93,7 @@ export function createLeafletMapView(container, { data, assetUrl }) {
     emergency: L.layerGroup(),
     returnMargin: L.layerGroup().addTo(map),
     water: L.layerGroup(),
+    alternatives: L.layerGroup().addTo(map),
   };
   layers.official.addTo(map);
   layers.user.addTo(map); // empty until the crew draws an A → B route
@@ -99,9 +101,10 @@ export function createLeafletMapView(container, { data, assetUrl }) {
 
   const profileGroups = {
     official: [], water: [], rover: [{ id: 'rover', label: 'layer.rover', coords: routes.roverPath.coords }],
-    user: [], returnMargin: [], emergency: [],
+    user: [], returnMargin: [], emergency: [], alternatives: [],
   };
   let profileListener, routeHover;
+  let alternativeKeys = [];
   const visibleProfiles = () => Object.entries(profileGroups).flatMap(([group, shapes]) =>
     map.hasLayer(layers[group]) ? shapes : []);
   function setProfileRoutes(group, shapes) {
@@ -173,9 +176,11 @@ export function createLeafletMapView(container, { data, assetUrl }) {
     return root;
   }
 
+  const targetId = site.targetId ?? 'issole';
+  const targetTip = targetId === 'rimplas' ? 'point.rimplasTip' : 'point.issoleTip';
   function issolePopup(t, workspace) {
-    const gallery = galleryPopup(t, t('point.issoleStops', workspace), photosAt('sampling', 'observation'));
-    const science = site.scienceStops?.issole;
+    const gallery = galleryPopup(t, t(targetId === 'rimplas' ? 'point.rimplasStops' : 'point.issoleStops', workspace), photosAt('sampling', 'observation'));
+    const science = site.scienceStops?.[targetId];
     if (!science) return gallery;
     const lang = document.documentElement.lang;
     const copy = science[lang] ?? science.en;
@@ -209,7 +214,7 @@ export function createLeafletMapView(container, { data, assetUrl }) {
     root.setAttribute('role', 'region');
     root.setAttribute('aria-label', ws.name);
     L.DomUtil.create('strong', '', root).textContent = ws.name;
-    L.DomUtil.create('div', '', root).textContent = t('water.head', { unit: ws.unit, sol: ws.sol });
+    L.DomUtil.create('div', '', root).textContent = t('water.head', { unit: ws.unit, sol: ws.sol }) + ' · ' + t('science.surface');
     const ev = L.DomUtil.create('p', 'popup-caption', root);
     ev.textContent = t(ws.evidence);
     if (ws.samplingNote) L.DomUtil.create('p', 'popup-caption', root).textContent = t(ws.samplingNote);
@@ -221,7 +226,7 @@ export function createLeafletMapView(container, { data, assetUrl }) {
       });
     }
 
-    const failureCodes = ['noRoute', 'noWorkspace', 'samplingEvidence', 'overLimit', 'dustStorm', 'noWeatherData', 'tooCold', 'tooWindy', 'solarEvent', 'doseOverLimit'];
+    const failureCodes = ['returnUnknown', 'returnUnreachable', 'returnOverLimit', 'noRoute', 'noWorkspace', 'samplingEvidence', 'overLimit', 'dustStorm', 'noWeatherData', 'tooCold', 'tooWindy', 'solarEvent', 'doseOverLimit'];
     const showAssessments = (title, assessments) => {
       const section = L.DomUtil.create('section', 'popup-caption', root);
       L.DomUtil.create('strong', '', section).textContent = title;
@@ -298,7 +303,7 @@ export function createLeafletMapView(container, { data, assetUrl }) {
   let emergencyKeys = [], marginKeys = [], marginPolicy = 'fast';
   const renderLegends = () => {
     legendEl.replaceChildren();
-    for (const [key, entries] of Object.entries({ returnMargin: marginKeys, emergency: emergencyKeys, ...MAP_KEYS })) {
+    for (const [key, entries] of Object.entries({ returnMargin: marginKeys, emergency: emergencyKeys, alternatives: alternativeKeys, ...MAP_KEYS })) {
       if (!entries.length || !layers[key] || !map.hasLayer(layers[key]) || (key === 'user' && !layers.user.getLayers().length)) continue;
       const section = L.DomUtil.create('section', 'map-legend-section', legendEl);
       section.dataset.layer = key;
@@ -312,7 +317,7 @@ export function createLeafletMapView(container, { data, assetUrl }) {
         const swatch = L.DomUtil.create('i', '', li);
         swatch.style.background = color;
         swatch.setAttribute('aria-hidden', 'true');
-        if (['official', 'water', 'rover', 'user', 'emergency', 'returnMargin'].includes(key)) swatch.classList.add('line');
+        if (['official', 'water', 'rover', 'user', 'emergency', 'returnMargin', 'alternatives'].includes(key)) swatch.classList.add('line');
         li.append(lastT(label, values));
       }
       if (key === 'geology') L.DomUtil.create('div', 'src', section).textContent = 'Stack et al. (2020)';
@@ -363,8 +368,8 @@ export function createLeafletMapView(container, { data, assetUrl }) {
       setPopup(markers.landing, () => galleryPopup(t, t('point.landing'), photosAt('landing')), { maxWidth: 340, minWidth: 300 });
       tip(markers.landing, 'point.landingTip');
       setPopup(markers.issole, () => issolePopup(t, ws), { className: 'issole-popup', maxWidth: 340, minWidth: 240 });
-      tip(markers.issole, 'point.issoleTip');
-      markers.issole.getElement().setAttribute('aria-label', t('point.issoleTip'));
+      tip(markers.issole, targetTip);
+      markers.issole.getElement().setAttribute('aria-label', t(targetTip));
       if (control) control.remove();
       // Only what helps the crew decide; the A → B and emergency routes appear by themselves when used.
       control = L.control.layers(
@@ -439,6 +444,27 @@ export function createLeafletMapView(container, { data, assetUrl }) {
         trackProfileHover(L.polyline(ll, { color: ROUTE_COLORS.user, weight: 3 }), 'custom').addTo(layers.user);
       }
       setProfileRoutes('user', coords?.length >= 2 ? [{ id: 'custom', label: 'emergency.route.custom', coords }] : []);
+      renderLegends();
+    },
+    showAlternatives(rows) {
+      layers.alternatives.clearLayers();
+      alternativeKeys = [];
+      const shapes = [];
+      for (const { id, out, back } of rows ?? []) {
+        const color = ALTERNATIVE_COLORS[id];
+        if (!color || !out) continue;
+        const label = 'compare.' + id;
+        alternativeKeys.push([label, lineKey(color, true)]);
+        for (const [part, leg] of [['out', out], ['back', back]]) {
+          if (!leg?.coords?.length) continue;
+          const key = 'comparison-' + id + '-' + part;
+          const one = { id: key, label: 'compare.profile.' + part, leg: label, coords: leg.coords };
+          shapes.push(one);
+          trackProfileHover(L.polyline(leg.coords.map(([lon, lat]) => [lat, lon]),
+            { weight: 4, color, dashArray: part === 'out' ? '10 5' : '2 6', opacity: 0.9 }), key).addTo(layers.alternatives);
+        }
+      }
+      setProfileRoutes('alternatives', shapes);
       renderLegends();
     },
     showReturnMargin(r) {

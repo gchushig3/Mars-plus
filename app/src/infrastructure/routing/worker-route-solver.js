@@ -50,6 +50,7 @@ function mainThreadSolver() {
   return {
     init: async (m, b, p) => core.init(m, b, p),
     route: async (a, b) => core.route(a, b),
+    compareRoutes: async (start, stop, options) => core.compareRoutes(start, stop, options),
     legs: async (legs, params) => core.legs(legs, params),
     validateTraverse: async (coords) => core.validateTraverse(coords),
     profileElevations: async (coords) => core.profileElevations(coords),
@@ -77,6 +78,7 @@ export function createWorkerRouteSolver() {
       if (!result?.ok) throw new Error(result?.message ?? 'Terrain initialization failed');
     },
     route: (a, b) => bridge.call('route', { a, b }),
+    compareRoutes: (start, stop, options) => bridge.call('compareRoutes', { start, stop, options }),
     legs: (legs, params) => bridge.call('legs', { legs, params }),
     validateTraverse: (coords) => bridge.call('validateTraverse', { coords }),
     profileElevations: (coords) => bridge.call('profileElevations', { coords }),

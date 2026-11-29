@@ -1,0 +1,54 @@
+// Portable inputs only. Alert flags and results are computed again from the current evidence.
+export const MISSIONS = Object.freeze({ 'jezero-issole': 'Issole', 'jezero-rimplas': 'Rimplas' });
+export const targetOf = (site) => MISSIONS[site.id] ?? site.name;
+
+export const SCENARIOS = Object.freeze({
+  normal: { weatherScenario: 'typical', dustSol: null, radiationDay: null },
+  dust: { weatherScenario: 'storm', dustSol: 316, radiationDay: null },
+  solar: { weatherScenario: 'typical', dustSol: null, radiationDay: '2021-301' },
+  combined: { weatherScenario: 'storm', dustSol: 316, radiationDay: '2021-301' },
+});
+
+const fields = ['weatherScenario', 'dustSol', 'radiationDay', 'returnPolicy', 'returnLimitMin', 'limitMin'];
+const units = { duration: 'SI min', departure: 'Jezero LTST', radiationDate: 'UTC YYYY-DDD', radiationDose: 'µGy', distance: 'm' };
+export const scenarioId = (options) => Object.keys(SCENARIOS).find((key) =>
+  Object.entries(SCENARIOS[key]).every(([k, v]) => v === options[k])) ?? 'custom';
+
+export function saveScenario(data, state) {
+  const e = state.emergency;
+  const routeId = e.routeId === 'custom' && !(state.pointA && state.pointB) ? '' : e.routeId;
+  return {
+    schemaVersion: 1, modelVersion: data.params.version, packageVersion: data.packageVersion,
+    siteId: data.site.id, units, paceKey: state.paceKey,
+    options: Object.fromEntries(fields.map((key) => [key, state.planOptions[key]])),
+    itinerary: { routeId, pointA: state.pointA, pointB: state.pointB, resolutionM: state.officialRes,
+      distanceM: e.distanceM, marginView: e.marginView },
+    evidence: { dust: state.dustInfo, rad: state.solarInfo, combinedIllustration: Boolean(state.planOptions.dustStormAlert && state.planOptions.solarEventAlert) },
+    explanation: state.explanation,
+  };
+}
+
+export function readScenario(data, saved) {
+  const o = saved?.options, i = saved?.itinerary;
+  const between = (x, min, max) => Number.isInteger(x) && x >= min && x <= max;
+  const { west, east, south, north } = data.terrainMeta.bounds;
+  const pointOK = (p) => p === null || (Number.isFinite(p?.lon) && p.lon >= west && p.lon <= east &&
+    Number.isFinite(p.lat) && p.lat >= south && p.lat <= north);
+  const routeIds = data.params.plans.map(({ id }) => id).concat((data.site.waterSites ?? []).flatMap(({ id }) => [id, id + '-round']));
+  if (saved?.schemaVersion !== 1 || saved.siteId !== data.site.id || saved.modelVersion !== data.params.version ||
+      saved.packageVersion !== data.packageVersion || !Object.entries(units).every(([key, value]) => saved.units?.[key] === value) ||
+      !['slow', 'normal', 'fast'].includes(saved.paceKey) || !o || !i ||
+      !['typical', 'worst', 'storm'].includes(o.weatherScenario) || !['advisory', 'fast', 'dust'].includes(o.returnPolicy) ||
+      !(o.dustSol === null || between(o.dustSol, 0, 4000)) ||
+      !(o.radiationDay === null || (typeof o.radiationDay === 'string' && /^[0-9]{4}-[0-9]{3}$/.test(o.radiationDay))) ||
+      !between(o.limitMin, 60, 480) || !between(o.returnLimitMin, 1, 480) ||
+      !data.routes.runs.some(({ resM }) => resM === i.resolutionM) || !between(i.distanceM, 0, 1000000) ||
+      !['off', 'auto', 'fast', 'dust'].includes(i.marginView) ||
+      !['', 'custom', ...routeIds].includes(i.routeId) || !pointOK(i.pointA) || !pointOK(i.pointB) ||
+      (i.routeId === 'custom' && !(i.pointA && i.pointB))) throw new Error('Invalid or incompatible MARS+ scenario');
+  return {
+    options: Object.fromEntries(fields.map((key) => [key, o[key]])), paceKey: saved.paceKey,
+    itinerary: { routeId: i.routeId, distanceM: i.distanceM, marginView: i.marginView, resolutionM: i.resolutionM,
+      pointA: i.pointA && { lon: i.pointA.lon, lat: i.pointA.lat }, pointB: i.pointB && { lon: i.pointB.lon, lat: i.pointB.lat } },
+  };
+}

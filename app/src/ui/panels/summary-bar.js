@@ -1,7 +1,7 @@
 // AI-assisted (Claude). Reviewed by the MARS+ team.
 // Sticky GO / NO-GO bar at the top of the side panel: the answer first, details below.
 import { h, clear } from '../../shared/dom.js';
-import { fmt, fmtHour } from '../../shared/format.js';
+import { fmt, fmtLocalHour } from '../../shared/format.js';
 import { planName, reasonText } from './common.js';
 
 export function createSummaryBar(el, { i18n }) {
@@ -23,8 +23,9 @@ export function createSummaryBar(el, { i18n }) {
           h('a', { href: '#panel-plans' }, t('summary.why'))));
       if (rec) {
         const metrics = [
-          ['departure', fmtHour(rec.departure)],
-          ['return', fmtHour(rec.returnHour)],
+          ['departure', fmtLocalHour(rec.departure)],
+          ['return', fmtLocalHour(rec.returnHour)],
+          ['budget', fmtLocalHour(rec.budgetEndHour)],
           ['dose', `${fmt(rec.doseUGy, 0)} µGy`],
         ];
         el.append(h('dl', { class: 'summary-metrics' }, metrics.map(([key, value]) =>

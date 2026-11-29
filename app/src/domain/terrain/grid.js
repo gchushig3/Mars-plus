@@ -73,6 +73,38 @@ export class TerrainGrid {
   colOfLon(lon) { return Math.floor(((lon / DEG) * this.radius - this.x0) / this.res); }
   rowOfLat(lat) { return Math.floor((this.y0 - (lat / DEG) * this.radius) / this.res); }
 
+  /** Split a chord at raster boundaries, with its cell and fractional range on each side. */
+  traceSegment(from, to) {
+    if (![...from.slice(0, 2), ...to.slice(0, 2)].every(Number.isFinite)) return [];
+    const cellXY = ([lon, lat]) => [((lon / DEG) * this.radius - this.x0) / this.res, (this.y0 - (lat / DEG) * this.radius) / this.res];
+    // Web export rounds cell centres to seven decimal places (~6 mm on Mars).
+    // Recover the centres when they are within that rounding tolerance.
+    const centre = (value) => {
+      const middle = Math.floor(value) + 0.5;
+      return Math.abs(value - middle) * this.res <= 0.006 ? middle : value;
+    };
+    const first = cellXY(from).map(centre), last = cellXY(to).map(centre);
+    const cuts = [0, 1];
+    for (const [axis, size] of [this.cols, this.rows].entries()) {
+      const low = Math.min(first[axis], last[axis]), high = Math.max(first[axis], last[axis]);
+      for (let n = Math.max(1, Math.floor(low) + 1); n < Math.min(high, size); n++) {
+        cuts.push((n - first[axis]) / (last[axis] - first[axis]));
+      }
+    }
+    cuts.sort((x, y) => x - y);
+    const spans = [];
+    const cellAt = (f) => {
+      const [c, r] = first.map((v, i) => Math.floor(v + f * (last[i] - v)));
+      return r < 1 || c < 1 || r >= this.rows - 1 || c >= this.cols - 1 ? -1 : r * this.cols + c;
+    };
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      const start = cuts[i], end = cuts[i + 1];
+      if (end - start < 1e-9) continue;
+      spans.push({ start, end, cell: cellAt((start + end) / 2) });
+    }
+    return spans;
+  }
+
   /** Cell index for a lon/lat, or -1 if it falls outside the usable grid (1-cell border excluded). */
   cellOf(lon, lat) {
     if (!Number.isFinite(lon) || !Number.isFinite(lat)) return -1;

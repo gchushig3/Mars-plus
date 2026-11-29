@@ -9,6 +9,7 @@ self.onmessage = (e) => {
     let result;
     if (type === 'init') { core.init(payload.meta, payload.buffer, payload.params); result = { ok: true }; }
     else if (type === 'route') result = core.route(payload.a, payload.b);
+    else if (type === 'compareRoutes') result = core.compareRoutes(payload.start, payload.stop, payload.options);
     else if (type === 'legs') result = core.legs(payload.legs, payload.params);
     else if (type === 'validateTraverse') result = core.validateTraverse(payload.coords);
     else if (type === 'profileElevations') result = core.profileElevations(payload.coords);

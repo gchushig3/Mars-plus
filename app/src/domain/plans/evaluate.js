@@ -3,15 +3,17 @@
 
 import { planCatalog } from './tasks.js';
 import { FILTER_CHAIN } from './filters.js';
-import { minutesOutside } from '../radiation/dose.js';
+import { localHoursForMinutes } from '../weather/window.js';
+import { minutesOutside, shareOfSol } from '../radiation/dose.js';
 
 /**
  * @typedef {{limitMin:number, reserveMin:number, airlockMin:number, paceFactor:number,
  *            weatherScenario:'typical'|'worst'|'storm', dustStormAlert:boolean, solarEventAlert:boolean,
- *            minGroundTempC:number, maxMeanWindMs:number, maxDoseUGy:number, departureHours:number[]}} PlanOptions
+ *            minGroundTempC:number, maxMeanWindMs:number, maxDoseUGy:number, departureHours:number[], returnPolicy:'advisory'|'fast'|'dust',
+ *            returnLimitMin:number}} PlanOptions
  * @typedef {{planId:string, departure:number, status:'viable'|'rejected'|'insufficient', filter:number|null,
  *            reason:{code:string,values:object}|null, travelMin?:number, workMin?:number, totalMin?:number,
- *            outsideMin?:number, returnHour?:number, doseUGy?:number}} PlanResult
+ *            outsideMin?:number, nominalMin?:number, returnHour?:number, budgetEndHour?:number, doseUGy?:number}} PlanResult
  */
 
 /** Default options built from model parameters. */
@@ -31,6 +33,8 @@ export function defaultPlanOptions(params) {
     maxMeanWindMs: params.weather.maxMeanWindMs,
     maxDoseUGy: params.radiation.maxDoseUGyPerEva,
     departureHours: params.eva.departureHours,
+    returnPolicy: 'advisory',
+    returnLimitMin: params.contingency?.maxMinutesFromHabitat ?? 45,
   };
 }
 
@@ -49,8 +53,14 @@ function finalize(ctx, status, filter, reason) {
   if (ctx.totalMin > 0) {
     r.travelMin = ctx.travelMin; r.workMin = ctx.workMin; r.totalMin = ctx.totalMin;
     r.outsideMin = minutesOutside(ctx.travelMin, ctx.workMin);
-    r.returnHour = ctx.departure + ctx.totalMin / 60;
+    r.outsideShareOfSol = shareOfSol(r.outsideMin);
+    r.nominalMin = ctx.nominalMin;
+    r.airlockMin = ctx.options.airlockMin;
+    r.reserveMin = ctx.options.reserveMin;
+    r.returnHour = ctx.departure + localHoursForMinutes(ctx.nominalMin);
+    r.budgetEndHour = ctx.departure + localHoursForMinutes(ctx.totalMin);
   }
+  if (ctx.returnMargin) r.returnMargin = ctx.returnMargin;
   if (status === 'viable') r.doseUGy = ctx.doseUGy;
   return r;
 }

@@ -89,8 +89,8 @@ test('criteria: published parameter values match the stated GO/NO-GO thresholds'
   assert(!params.eva.departureHours.includes(5) && !params.eva.departureHours.includes(18), 'hours 5 and 18 are outside the window');
 });
 
-test('criteria: filter order is terrain, science, time, weather, radiation', () => {
-  assertEqual(FILTER_CHAIN.map((f) => f.name).join(','), 'terrainFilter,scienceFilter,timeFilter,weatherFilter,radiationFilter');
+test('criteria: filter order is terrain, science, time, weather, radiation, return', () => {
+  assertEqual(FILTER_CHAIN.map((f) => f.name).join(','), 'terrainFilter,scienceFilter,timeFilter,weatherFilter,radiationFilter,returnFilter');
 });
 
 test('criteria: a missing leg fails terrain and does not reach a zero dose limit', () => {

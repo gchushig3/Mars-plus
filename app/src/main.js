@@ -1,5 +1,6 @@
 // AI-assisted (Claude; changes with Cursor, used by Henry). Reviewed by the MARS+ team.
 // Composition root: builds adapters, wires use cases, mounts the UI.
+import { MISSIONS, SCENARIOS, saveScenario, readScenario } from './application/scenarios.js';
 import { createStore } from './application/store.js';
 import { createRouteSession, settleRoute } from './application/route-session.js';
 import { createMissionService } from './application/use-cases.js';
@@ -24,7 +25,9 @@ import { headingDeg } from './domain/contingency/contingency.js';
 import { fetchDustCatalog, fetchGzipBytes, productSpec } from './infrastructure/dust/load-dust.js';
 import { createDustFlatMap } from './infrastructure/map/dust-flat-map.js';
 
-const SITE_ID = 'jezero-issole';
+const request = new URLSearchParams(location.search);
+const requestedSite = request.get('site');
+const SITE_ID = Object.hasOwn(MISSIONS, requestedSite) ? requestedSite : 'jezero-issole';
 
 function initialLang() {
   const requested = new URLSearchParams(location.search).get('lang');
@@ -90,17 +93,28 @@ async function main() {
     return;
   }
 
+  i18n.target = MISSIONS[data.site.id] ?? data.site.name;
   const map = createLeafletMapView(document.getElementById('map'), { data, assetUrl: repository.assetUrl });
-  const firstPlan = service.evaluate(service.defaultPlanOptions());
+  const storageKey = 'marsplus.scenario.' + data.site.id;
+  let saved = null;
+  try { saved = readScenario(data, JSON.parse(sessionStorage.getItem(storageKey))); } catch { /* First visit or incompatible package. */ }
+  const paceKey = saved?.paceKey ?? 'normal';
+  const lastItinerary = saved?.itinerary;
+  const firstPlan = service.evaluate({ ...service.defaultPlanOptions(), ...saved?.options, paceFactor: data.params.pace[paceKey] });
+  const firstOptions = firstPlan.evaluation.options;
+  const firstAlert = firstOptions.dustStormAlert || firstOptions.solarEventAlert;
   store = createStore({
     view: globeView ? 'globe' : 'local',
-    officialRes: data.routes.primaryResM,
-    pick: null, pointA: null, pointB: null,
+    officialRes: lastItinerary?.resolutionM ?? data.routes.primaryResM,
+    pick: null, pointA: lastItinerary?.pointA ?? null, pointB: lastItinerary?.pointB ?? null,
     routeStatus: { kind: 'idle' }, userRoute: null,
-    paceKey: 'normal', planOptions: firstPlan.evaluation.options, dustInfo: firstPlan.dustInfo, solarInfo: firstPlan.solarInfo, waterSites: [],
+    paceKey, planOptions: firstPlan.evaluation.options, dustInfo: firstPlan.dustInfo, solarInfo: firstPlan.solarInfo, waterSites: [],
     evaluation: firstPlan.evaluation, explanation: firstPlan.explanation,
+    comparison: { status: 'idle' },
     sensitivity: { status: 'idle', rows: null }, sensitivityView: null, traverseValidation: null, routingReady: false,
-    emergency: { status: 'idle', show: false, trigger: null, alerts: { sep: false, dust: false }, routeId: '', distanceM: 0, marginView: 'off',
+    emergency: { status: 'idle', show: firstAlert, trigger: firstAlert ? 'plan' : null,
+      alerts: { sep: firstOptions.solarEventAlert, dust: firstOptions.dustStormAlert, solarRateUGyH: firstOptions.solarRateUGyH },
+      routeId: lastItinerary?.routeId ?? '', distanceM: lastItinerary?.distanceM ?? 0, marginView: lastItinerary?.marginView ?? 'off',
       prepared: null, rows: null, result: null, farthest: null, astronautView: false },
   });
 
@@ -108,7 +122,7 @@ async function main() {
   const sensitivityView = (rows, options) => (rows ?? []).filter((r) => r.legs).map((r) => ({
     factor: r.factor, isModel: r.isModel,
     outMin: r.legs.landing_sampling.timeMin, backMin: r.legs.sampling_landing.timeMin,
-    rec: service.evaluate(options, r.legs).evaluation.recommended,
+    rec: service.evaluate(options, r.legs, r.margins).evaluation.recommended,
   }));
 
   // --- actions (the only place that mutates state) ---
@@ -123,6 +137,7 @@ async function main() {
     if (settled.error) console.error(settled.error);
     store.set({ routeStatus: settled.status, userRoute: settled.userRoute });
   }
+  let comparisonSeq = 0;
   const actions = {
     pick: (which) => store.set((s) => ({ pick: s.pick === which ? null : which })),
     clear: () => {
@@ -133,17 +148,56 @@ async function main() {
       store.set({ pick: null, pointA: { ...data.site.points.landing }, pointB: { lon: data.stops.sampling.lon, lat: data.stops.sampling.lat }, userRoute: null });
       computeIfReady();
     },
+    returnLimit: () => store.get().planOptions.returnLimitMin,
     setOption: (patch) => {
       const previous = store.get();
       const prev = previous.planOptions;
       const next = { ...prev, ...patch };
+      const affectsComparison = ['returnLimitMin', 'returnPolicy', 'paceFactor'].some((key) => next[key] !== prev[key]);
+      if (affectsComparison) ++comparisonSeq;
       const result = service.evaluate(next);
       store.set({
+        ...(affectsComparison ? { comparison: { status: 'idle' } } : {}),
         planOptions: result.evaluation.options, dustInfo: result.dustInfo, solarInfo: result.solarInfo,
         evaluation: result.evaluation, explanation: result.explanation,
         sensitivityView: sensitivityView(store.get().sensitivity.rows, result.evaluation.options),
       });
       followPlanAlerts(prev, result.evaluation.options, previous.evaluation);
+    },
+    selectMission(id) {
+      if (!Object.hasOwn(MISSIONS, id) || id === data.site.id) return;
+      const url = new URL(location.href);
+      url.searchParams.set('site', id);
+      url.searchParams.set('view', 'local');
+      url.searchParams.set('lang', i18n.lang);
+      location.assign(url);
+    },
+    selectScenario: (key) => { if (Object.hasOwn(SCENARIOS, key)) actions.setOption(SCENARIOS[key]); },
+    exportScenario: () => saveScenario(data, store.get()),
+    importScenario(raw) {
+      const previous = store.get();
+      const imported = readScenario(data, raw);
+      const i = imported.itinerary;
+      routes.invalidate();
+      store.set({ paceKey: imported.paceKey, officialRes: i.resolutionM, pointA: i.pointA, pointB: i.pointB,
+        pick: null, userRoute: null, routeStatus: { kind: 'idle' },
+        emergency: { ...previous.emergency, routeId: i.routeId, distanceM: i.distanceM, marginView: i.marginView, result: null } });
+      actions.setOption({ ...imported.options, paceFactor: data.params.pace[imported.paceKey] });
+      if (i.pointA && i.pointB) computeIfReady();
+      refreshEmergencyReturn();
+    },
+    showAlternatives: (visible) => store.set((s) => ({ comparison: { ...s.comparison, visible } })),
+    runComparison: async () => {
+      const options = store.get().planOptions;
+      const seq = ++comparisonSeq;
+      store.set({ comparison: { status: 'running' } });
+      try {
+        const result = await service.compareRoutes(options);
+        if (seq === comparisonSeq) store.set({ comparison: { status: 'ready', result } });
+      } catch (error) {
+        console.error(error);
+        if (seq === comparisonSeq) store.set({ comparison: { status: 'error' } });
+      }
     },
     runSensitivity: async () => {
       if (store.get().sensitivity.status === 'running') return;
@@ -191,7 +245,7 @@ async function main() {
       const result = await service.emergencyReturn(e.prepared, e.distanceM, alerts);
       if (id !== emergencySeq) return;
       const heading = result.choice && !result.choice.noRoute ? headingDeg(result.choice.coords) : null;
-      const farthest = e.show ? service.farthestFromHabitat(e.prepared, alerts) : null;
+      const farthest = service.farthestFromHabitat(e.prepared, alerts);
       store.set((s) => ({ emergency: { ...s.emergency, status: 'ready', result: { ...result, heading }, farthest } }));
     } catch (err) {
       if (id !== emergencySeq) return;
@@ -224,7 +278,8 @@ async function main() {
     const detour = routeId?.endsWith('-round') ? water?.roundTrip : water?.detour;
     const paceFactor = s.planOptions.paceFactor;
     const resM = s.officialRes;
-    const input = [routeId, paceFactor, resM, customCoords, detour?.legs];
+    const limit = s.planOptions.returnLimitMin;
+    const input = [routeId, paceFactor, resM, customCoords, detour?.legs, limit];
     if (preparationInput?.every((value, i) => value === input[i])) {
       if (!s.emergency.result) await refreshEmergencyReturn();
       return;
@@ -237,8 +292,12 @@ async function main() {
       status: ready ? 'preparing' : 'unavailable' } }));
     if (!ready) return;
     try {
-      const prepared = await service.prepareContingency(routeId, paceFactor, { resM, customCoords, detour });
+      const prepared = await service.prepareContingency(routeId, paceFactor, { resM, customCoords, detour, limit });
       if (id !== preparationSeq) return;
+      if (!prepared.timeline) {
+        store.set((st) => ({ emergency: { ...st.emergency, status: prepared.status } }));
+        return;
+      }
       store.set((st) => ({ emergency: { ...st.emergency, status: 'ready', prepared,
         distanceM: Math.min(st.emergency.distanceM, Math.ceil(prepared.timeline.distanceM)), rows: service.checkpointTable(prepared) } }));
       await refreshEmergencyReturn();
@@ -276,7 +335,7 @@ async function main() {
 
   // --- panels: the answer first (GO / NO-GO), then mission, plans, own route and details ---
   const sidebar = document.getElementById('sidebar');
-  const ctx = { i18n, data, store, actions, gravity: service.gravityFacts() };
+  const ctx = { i18n, data, store, actions, gravity: service.gravityFacts(), radiationReplay: service.radiationReplay() };
   const summaryEl = document.createElement('div');
   sidebar.append(summaryEl);
   const panels = [createSummaryBar(summaryEl, ctx)];
@@ -362,6 +421,12 @@ async function main() {
 
   let last = {};
   store.subscribe((s) => {
+    if (s.planOptions !== last.planOptions || s.paceKey !== last.paceKey ||
+      s.officialRes !== last.officialRes || s.pointA !== last.pointA || s.pointB !== last.pointB ||
+      s.emergency.routeId !== last.emergency?.routeId || s.emergency.distanceM !== last.emergency?.distanceM ||
+      s.emergency.marginView !== last.emergency?.marginView) {
+      try { sessionStorage.setItem(storageKey, JSON.stringify(saveScenario(data, s))); } catch { /* Browser storage unavailable. */ }
+    }
     if (s.view !== last.view) { applyView(s.view); if (s.view === 'globe') globeView?.focus(); }
     panels.forEach((p) => p.update(s));
     if (s.officialRes !== last.officialRes) map.showOfficial(s.officialRes);
@@ -369,6 +434,7 @@ async function main() {
     if (s.pointB !== last.pointB) map.setPoint('B', s.pointB);
     if (s.userRoute !== last.userRoute) map.showUserRoute(s.userRoute?.coords ?? null);
     if (s.waterSites !== last.waterSites) map.setWaterSites(s.waterSites);
+    if (s.comparison !== last.comparison) map.showAlternatives(s.comparison.visible ? s.comparison.result?.rows : null);
     if (s.emergency.prepared !== last.emergency?.prepared || s.emergency.marginView !== last.emergency?.marginView ||
         s.emergency.alerts.dust !== last.emergency?.alerts.dust) renderReturnMargin(s.emergency);
     if (s.emergency.result !== last.emergency?.result || s.emergency.show !== last.emergency?.show ||
@@ -397,9 +463,13 @@ async function main() {
   buildAll();
   map.showOfficial(store.get().officialRes);
   last = store.get();
+  map.setPoint('A', last.pointA);
+  map.setPoint('B', last.pointB);
+  if (last.pointA && last.pointB) computeIfReady();
   loading.remove();
   if (store.get().view === 'local' && welcome.shouldShowOnLoad()) welcome.open();
   service.whenRoutingReady().then(() => store.set({ routingReady: true })).catch((err) => { console.error(err); store.set({ routingReady: 'error' }); });
+  service.preparePlanMargins().then(() => actions.setOption({})).catch((err) => console.error(err));
   service.traverseValidation().then((v) => store.set({ traverseValidation: v })).catch((err) => console.error(err));
   window.MARSPLUS = { store, service, map, globe }; // debugging aid for the team (map.setTrekUrlForTest simulates an outage)
 }

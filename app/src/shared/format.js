@@ -6,4 +6,8 @@ export function fmtHour(h) {
   if (mm === 60) { hh = (hh + 1) % 24; mm = 0; }
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
+export function fmtLocalHour(hour) {
+  const sols = Math.floor(Math.round(hour * 60) / 1440);
+  return fmtHour(hour) + (sols > 0 ? ' +' + sols : '');
+}
 export const fmtMin = (m) => `${Math.round(m)} min`;

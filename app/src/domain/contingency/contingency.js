@@ -22,7 +22,7 @@ export function buildTimeline(params, plan, legs, paceFactor = 1, { itinerary, h
     const cum = leg.cumMin.map((m) => m * paceFactor);
     const { dist, totalM } = profileOf(leg.coords);
     const end = t + cum.at(-1);
-    segments.push({ kind: 'walk', legId, start: t, end, coords: leg.coords, cum, dist, startM: distanceM, endM: distanceM + totalM });
+    segments.push({ kind: 'walk', legId, start: t, end, coords: leg.coords, spans: leg.spans, cum, dist, startM: distanceM, endM: distanceM + totalM });
     t = end;
     distanceM += totalM;
     if (task) {
@@ -58,6 +58,8 @@ export function positionAtDistance(timeline, distanceM) {
   if (distance === 0 || distance === timeline.distanceM) {
     return positionAt(timeline, distance === 0 ? 0 : timeline.outsideMin);
   }
+  const stop = timeline.segments.find((s) => s.kind === 'task' && Math.abs(s.distanceM - distance) <= 0.5);
+  if (stop) return positionAt(timeline, stop.start);
   const seg = timeline.segments.find((s) => s.kind === 'walk' && distance <= s.endM);
   const localM = distance - seg.startM;
   let k = 1;
@@ -74,7 +76,7 @@ export function positionAtDistance(timeline, distanceM) {
 export function checkpoints(timeline, stepMin) {
   const set = new Set();
   for (let m = stepMin; m < timeline.outsideMin; m += stepMin) set.add(Math.round(m * 10) / 10);
-  for (const s of timeline.segments) if (s.kind === 'task') { set.add(Math.round(s.start * 10) / 10); set.add(Math.round((s.end - 0.01) * 10) / 10); }
+  for (const s of timeline.segments) if (s.kind === 'task') { set.add(s.start); set.add(s.end); }
   const inside = [...set].filter((m) => m > 0 && m < timeline.outsideMin).sort((a, b) => a - b);
   return timeline.homeEndpoints ? inside : [0, ...inside, timeline.outsideMin];
 }

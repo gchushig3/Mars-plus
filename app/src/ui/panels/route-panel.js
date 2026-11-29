@@ -19,7 +19,7 @@ export function createRoutePanel(el, { i18n, actions }) {
       h('h2', {}, t('route.title')),
       h('p', { class: 'lead' }, t('route.help')),
       h('div', { class: 'btn-row' }, btnA, btnB,
-        h('button', { type: 'button', class: 'btn', onclick: actions.useMission }, t('route.mission')),
+        h('button', { type: 'button', class: 'btn', onclick: actions.useMission }, t('route.mission', { target: i18n.target })),
         h('button', { type: 'button', class: 'btn', onclick: actions.clear }, t('route.clear'))),
       status, stats, svg,
     );

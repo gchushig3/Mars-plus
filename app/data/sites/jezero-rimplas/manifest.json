@@ -1,0 +1,80 @@
+{
+    "schemaVersion":  1,
+    "site":  "jezero-rimplas",
+    "generated":  "2026-11-29T15:16:52Z",
+    "paramsVersion":  "2.0.0",
+    "files":  [
+                  {
+                      "file":  "geology.geojson",
+                      "bytes":  146576,
+                      "sha256":  "9d6e2589abf8491cdf3dc1f6db43db4433485f53ac78bd01e83daf24e7e81e3e",
+                      "source":  "Stack et al. 2020 (CC BY 4.0)"
+                  },
+                  {
+                      "file":  "overlays.json",
+                      "bytes":  1225,
+                      "sha256":  "541e909d806d62dd33f533bd4e2d85802e56bd85889f9bcc26844741d00debb7",
+                      "source":  "Derived by MARS+ pipeline"
+                  },
+                  {
+                      "file":  "overlays/base-ortho-2m.png",
+                      "bytes":  312830,
+                      "sha256":  "122f9a890b8c7f7309b5b5d216483b7f9ed00bb1afdc31ce1ae7af0a2f40b1d3",
+                      "source":  "HiRISE orthomosaic (NASA/JPL/University of Arizona; USGS Mars 2020 TRN)"
+                  },
+                  {
+                      "file":  "overlays/cost-2m.png",
+                      "bytes":  244388,
+                      "sha256":  "e2047fbad5e29292043effdb42ac0664a894d98187c8eb761fb2b1419886496f",
+                      "source":  "Derived by MARS+ pipeline"
+                  },
+                  {
+                      "file":  "overlays/slope-2m.png",
+                      "bytes":  46910,
+                      "sha256":  "128cb5a78fab585b5959936a5c38a80a709487dc66451f51083fa2376e40e7e2",
+                      "source":  "Derived by MARS+ pipeline"
+                  },
+                  {
+                      "file":  "radiation-oct2021.json",
+                      "bytes":  31031,
+                      "sha256":  "2358c6c89dabdd86f8d37d86f900e3d8dfa9009d883d6d33bc357aa5a979bce7",
+                      "source":  "MSL RAD, NASA PDS PPI"
+                  },
+                  {
+                      "file":  "routes.json",
+                      "bytes":  328389,
+                      "sha256":  "b5fc1931f6de4d42fefde3267d5d5998496f17ff1261992d425dc1ad2fe20a01",
+                      "source":  "MARS+ route engine (pipeline/03-model/RouteEngine.cs); rover path: NASA MMGIS M20 waypoints"
+                  },
+                  {
+                      "file":  "site.json",
+                      "bytes":  7809,
+                      "sha256":  "7b9d7468ca6af60c59e0e733d91a6fb00223001ffc241f14746a39a9a73bfd0c",
+                      "source":  "Derived by MARS+ pipeline"
+                  },
+                  {
+                      "file":  "stops.json",
+                      "bytes":  431,
+                      "sha256":  "4433265fdc7eb9ff50d01f95c05ebe86c342b29b51ced83e8885e6d7ae986aa0",
+                      "source":  "MARS+ workspace search around the Rimplas rover position, NASA MMGIS waypoint 9/2982 (sol 343)"
+                  },
+                  {
+                      "file":  "terrain-2m.bin",
+                      "bytes":  1847195,
+                      "sha256":  "fb84a1b878da5f9d9eb2629d6d03282ddaaacc40b4c65b684d78f72a025ad447",
+                      "source":  "HiRISE 1 m DTM (USGS Astrogeology, Mars 2020 TRN) + HiRISE 25 cm orthoimage + Stack et al. 2020"
+                  },
+                  {
+                      "file":  "terrain-2m.json",
+                      "bytes":  2143,
+                      "sha256":  "c5435630be71e2b927eeeb00414e9a5a2f7fa0e00e3a6734043a39a3ff246426",
+                      "source":  "Derived by MARS+ pipeline"
+                  },
+                  {
+                      "file":  "weather-issole.json",
+                      "bytes":  3835,
+                      "sha256":  "c69e25dc255437442854bf636971efb07ef1e3aef92ed4ea4adc62d9787a8806",
+                      "source":  "MEDA, NASA PDS Atmospheres; Issole reference in Jezero, shared with the Issole package"
+                  }
+              ]
+}

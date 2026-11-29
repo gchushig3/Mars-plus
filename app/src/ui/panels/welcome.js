@@ -5,7 +5,7 @@ import { h, clear } from '../../shared/dom.js';
 
 const STORAGE_KEY = 'marsplus.welcomeSeen';
 
-export function createWelcome(root, { i18n }) {
+export function createWelcome(root, { i18n, data }) {
   let lastFocus = null;
   const close = () => {
     root.hidden = true;
@@ -22,7 +22,7 @@ export function createWelcome(root, { i18n }) {
     root.append(h('div', { class: 'welcome-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'welcome-title' },
       h('img', { class: 'welcome-logo', src: 'assets/globe/mars-plus-logo-ai.png', alt: t('welcome.logoAlt'), width: 120, height: 120 }),
       h('h2', { id: 'welcome-title' }, t('welcome.title')),
-      h('p', {}, t('welcome.what')),
+      h('p', {}, t(data.site.targetId === 'rimplas' ? 'mission.rimplasLead' : 'welcome.what')),
       h('ol', { class: 'welcome-steps' }, h('li', {}, t('welcome.step1')), h('li', {}, t('welcome.step2')), h('li', {}, t('welcome.step3'))),
       h('p', { class: 'note' }, t('welcome.data')),
       h('div', { class: 'btn-row' }, start)));

@@ -17,7 +17,7 @@ export function createGeologyPanel(el, { i18n, data }) {
       }
       el.append(h('h2', {}, t('geology.title')), h('p', { class: 'lead' }, t('geology.lead')),
         h('div', { class: 'legend' }, ...GEO.map(([k, c]) => h('span', {}, h('i', { class: 'sw', style: `background:${c};opacity:.85` }), t(`geo.${k}`)))),
-        h('p', { class: 'note', style: 'color:var(--text)' }, t('geology.target')));
+        h('p', { class: 'note', style: 'color:var(--text)' }, data.site.scienceStops?.rimplas?.[i18n.lang]?.evidence ?? t('geology.target')));
     },
     update() {},
   };

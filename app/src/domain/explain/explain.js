@@ -6,7 +6,7 @@ export function explainEvaluation(evaluation) {
   const { results, recommended, closest } = evaluation;
   const out = [];
   if (recommended) {
-    out.push({ code: 'recommended', values: { planId: recommended.planId, departure: recommended.departure, totalMin: recommended.totalMin, returnHour: recommended.returnHour, doseUGy: recommended.doseUGy } });
+    out.push({ code: 'recommended', values: recommended });
     const sameHour = results.filter((r) => r.departure === recommended.departure && r.planId !== recommended.planId && r.status !== 'viable');
     for (const r of sameHour) out.push({ code: 'whyNotPlan', values: { planId: r.planId, filter: r.filter, reason: r.reason } });
     const windows = viableWindows(results, recommended.planId);

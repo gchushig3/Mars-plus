@@ -1,0 +1,193 @@
+{
+  "id": "jezero-rimplas",
+  "name": "Jezero crater — Octavia E. Butler Landing to Rimplas",
+  "marsRadiusM": 3396190,
+  "projection": "Equirectangular, latTs=0, lon0=0, Mars 2000 sphere",
+  "bboxLonLat": {
+    "west": 77.44,
+    "south": 18.427,
+    "east": 77.455,
+    "north": 18.447
+  },
+  "points": {
+    "landing": {
+      "lon": 77.4509,
+      "lat": 18.4446,
+      "label": "Octavia E. Butler Landing",
+      "source": "Bell et al. 2022, Sci. Adv. 8, eabo4856"
+    },
+    "rimplas": {
+      "lon": 77.44703986,
+      "lat": 18.42945563,
+      "label": "Rimplas · Montpezat",
+      "source": "NASA MMGIS M20 waypoint 9/2982 (sol 343); Sun et al. 2023, section 4.2 and figure 19"
+    }
+  },
+  "stopTargets": {
+    "sampling": {
+      "lon": 77.44703986,
+      "lat": 18.42945563,
+      "searchRadiusM": 12,
+      "platformRadiusM": 1.5,
+      "target": "Montpezat (Rimplas), rover site 9/2982"
+    },
+    "observation": {
+      "lon": 77.44703986,
+      "lat": 18.42945563,
+      "searchRadiusM": 12,
+      "platformRadiusM": 1.5,
+      "target": "Montpezat (Rimplas), rover site 9/2982"
+    }
+  },
+  "scienceStops": {
+    "rimplas": {
+      "en": {
+        "title": "Rimplas · Montpezat",
+        "task": "Photograph the Montpezat abrasion and the surrounding rock with a scale. Compare the textures with the surrounding Artuby outcrop.",
+        "details": "Perseverance observations",
+        "evidence": "Perseverance reached Rimplas on sol 343 and abraded Montpezat on sol 346 for proximity science. The published campaign describes Rimplas as part of the Máaz formation, with possible lateral equivalence to lower Artuby. In the abrasion, the team reported secondary minerals consistent with carbonate and possible phosphate and perchlorate.",
+        "samples": "This mission plans imaging. The Montpezat abrasion is a documented target for observation."
+      },
+      "es": {
+        "title": "Rimplas · Montpezat",
+        "task": "Fotografía con una escala la abrasión Montpezat y la roca que la rodea. Compara sus texturas con las del afloramiento Artuby.",
+        "details": "Observaciones de Perseverance",
+        "evidence": "Perseverance llegó a Rimplas en el sol 343 y desgastó Montpezat en el sol 346 para estudiarlo de cerca. La campaña publicada describe Rimplas como parte de la formación Máaz, con posible correspondencia lateral con la parte inferior de Artuby. En la abrasión, el equipo describió minerales secundarios compatibles con carbonato y posibles fosfatos y percloratos.",
+        "samples": "Esta misión planifica fotografía. La abrasión Montpezat es un objetivo documentado para observación."
+      },
+      "sources": [
+        {
+          "url": "https://doi.org/10.1029/2022JE007613",
+          "en": "Mars 2020 science campaign, section 4.9 and figure 19",
+          "es": "Campaña científica de Mars 2020, sección 4.9 y figura 19"
+        },
+        {
+          "url": "https://mars.nasa.gov/mmgis-maps/M20/Layers/json/M20_waypoints.json",
+          "en": "NASA rover waypoints, sol 343",
+          "es": "Puntos de paso de NASA, sol 343"
+        },
+        {
+          "url": "https://pds-geosciences.wustl.edu/missions/mars2020/sherloc.htm",
+          "en": "NASA PDS SHERLOC archive",
+          "es": "Archivo NASA PDS SHERLOC"
+        }
+      ]
+    }
+  },
+  "photos": [
+    {
+      "source": "sol013_NAVCAM_LEFT_NLF_0013_0668101832_912ECM_N0030028NCAM0.jpg",
+      "file": "landing-ground-navcam-sol13.jpg",
+      "stop": "landing",
+      "sol": 13,
+      "camera": "Navcam",
+      "credit": "NASA/JPL-Caltech",
+      "caption": "photo.landingGround",
+      "url": "https://mars.nasa.gov/mars2020-raw-images/pub/ods/surface/sol/00013/ids/edr/browse/ncam/NLF_0013_0668101832_912ECM_N0030028NCAM00104_01_295J01_800.jpg"
+    },
+    {
+      "source": "sol013_FRONT_HAZCAM_LEFT_A_FLF_0013_0668101758_836ECM_N0030028FHAZ0.jpg",
+      "file": "landing-plain-hazcam-sol13.jpg",
+      "stop": "landing",
+      "sol": 13,
+      "camera": "Front Hazcam",
+      "credit": "NASA/JPL-Caltech",
+      "caption": "photo.landingPlain",
+      "url": "https://mars.nasa.gov/mars2020-raw-images/pub/ods/surface/sol/00013/ids/edr/browse/fcam/FLF_0013_0668101758_836ECM_N0030028FHAZ02002_01_295J01_800.jpg"
+    },
+    {
+      "source": "SIF_0346_0697661461_972FDR_N0092982SRLC01034_0000LMJ04.IMG",
+      "file": "rimplas-montpezat-watson-sol346.png",
+      "stop": "observation",
+      "sol": 346,
+      "camera": "SHERLOC WATSON",
+      "credit": "NASA/JPL-Caltech",
+      "caption": "photo.rimplas"
+    }
+  ],
+  "waterSites": [],
+  "crism": {
+    "file": "assets/crism/frt00005c5e_07_brcarj_mtr3.png",
+    "id": "FRT00005C5E",
+    "date": "2007-05-19",
+    "resolutionM": 18,
+    "rows": 891,
+    "cols": 890,
+    "upperLeftM": [
+      4422831.1999992,
+      1104174.5999994
+    ],
+    "projectionRadiusM": 3394839.8,
+    "standardParallelDeg": 15,
+    "label": "https://pds-geosciences.wustl.edu/mro/mro-m-crism-5-rdr-mptargeted-v1/mrocr_4001/browse/2007/2007_139/frt00005c5e/frt00005c5e_07_brcarj_mtr3.xml"
+  },
+  "trekLayers": {
+    "hirise": "JEZ_hirise_soc_006_orthoMosaic_25cm_Eqc_latTs0_lon0_first_dd",
+    "ctx": "JEZ_ctx_B_soc_008_orthoMosaic_6m_Eqc_latTs0_lon0",
+    "themisNight": "THEMIS_NightIR_ControlledMosaics_100m_v2_oct2018"
+  },
+  "sources": {
+    "dtm": "https://planetarymaps.usgs.gov/mosaic/mars2020_trn/HiRISE/JEZ_hirise_soc_006_DTM_MOLAtopography_DeltaGeoid_1m_Eqc_latTs0_lon0_blend40.tif",
+    "ortho": "https://planetarymaps.usgs.gov/mosaic/mars2020_trn/HiRISE/JEZ_hirise_soc_006_orthoMosaic_25cm_Eqc_latTs0_lon0_first.tif",
+    "medaBase": "https://pds-atmospheres.nmsu.edu/PDS/data/PDS4/Mars2020/mars2020_meda/data_derived_env/",
+    "medaSols": {
+      "landing": [
+        1,
+        13
+      ],
+      "issole": [
+        286,
+        339
+      ]
+    },
+    "medaProducts": [
+      "TIRS",
+      "WS",
+      "PS",
+      "RHS"
+    ],
+    "radBase": "https://pds-ppi.igpp.ucla.edu/data/MSL-M-RAD-3-RDR-V1.0/DATA/",
+    "radMslSols": [
+      3275,
+      3286
+    ],
+    "stack2020Base": "https://authors.library.caltech.edu/records/a7qs5-xhq84/files/",
+    "stack2020Files": [
+      "11214_2020_739_MOESM1_ESM.pdf",
+      "11214_2020_739_MOESM2_ESM.tif",
+      "11214_2020_739_MOESM3_ESM.zip"
+    ],
+    "thermal": "https://zenodo.org/records/4931348/files/Jezero_Thermal_Inertia_v1.tiff?download=1",
+    "roverWaypoints": "https://mars.nasa.gov/mmgis-maps/M20/Layers/json/M20_waypoints.json",
+    "roverTraverseMaxSol": 343,
+    "roverImagesApi": "https://mars.nasa.gov/rss/api/?feed=raw_images&category=mars2020&feedtype=json",
+    "roverImagesSols": [
+      286,
+      339
+    ]
+  },
+  "rawData": {
+    "dtm": "data/rimplas/raw/dtm/dtm_1m_float32.bin",
+    "dtmMeta": "data/rimplas/raw/dtm/dtm_1m_meta.json",
+    "ortho": "data/rimplas/raw/ortho/ortho_25cm_uint8.bin",
+    "orthoMeta": "data/rimplas/raw/ortho/ortho_25cm_meta.json",
+    "medaDir": "data/raw/meda",
+    "radDir": "data/raw/rad",
+    "geologyDir": "data/raw/geology",
+    "geologyShapefile": "data/raw/geology/stack2020_shp/M2020_JEZ_geology_edited_equi0_allquads_v6_archive",
+    "thermal": "data/raw/thermal/Jezero_Thermal_Inertia_v1.tiff",
+    "roverWaypoints": "data/raw/rover/M20_waypoints.json",
+    "roverImagesDir": "data/raw/rover/images",
+    "geologyVector": "data/rimplas/interim/geology/geology-clip.geojson",
+    "geologyRaster": "data/rimplas/interim/geology/geology-1m-class.bin",
+    "weatherHourly": "data/interim/meda/meda-hourly-by-sol.csv",
+    "weatherTypical": "data/interim/meda/meda-typical-day-issole.csv",
+    "radiation": "data/interim/rad/rad-dose-oct2021.csv",
+    "trajectory": "data/rimplas/interim/rover/trajectory.geojson"
+  },
+  "targetId": "rimplas",
+  "planIds": [
+    "B"
+  ],
+  "sharedConditionsSite": "jezero-issole"
+}
