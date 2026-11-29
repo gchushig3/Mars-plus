@@ -2,6 +2,7 @@ import { test, assert, assertClose, assertEqual } from './harness.js';
 import { createStaticSiteRepository, indexSiteManifest, verifySiteAsset } from '../app/src/infrastructure/data/static-site-repository.js';
 import { createRouteCore } from '../app/src/infrastructure/routing/route-core.js';
 import { createMissionService } from '../app/src/application/use-cases.js';
+import { atlasValueAt, readAtlasSamples } from '../app/src/infrastructure/data/atlas-samples.js';
 import { SCENARIOS, readScenario, saveScenario } from '../app/src/application/scenarios.js';
 import { summarizeMargin } from '../app/src/domain/contingency/return-margin.js';
 import { ordinalUtcDay, radDay } from '../app/src/domain/radiation/dose.js';
@@ -147,4 +148,75 @@ test('Rimplas: separate hashed terrain, photography only and the same site loade
   }
   const config = await (await fetch('../config/site.jezero-rimplas.json')).json();
   assertEqual(JSON.stringify(config), JSON.stringify(data.site));
+});
+
+test('free mission: changing the refuge changes both legs and the emergency return endpoint', async () => {
+  const { data, service } = await mission();
+  const landing = data.site.points.landing;
+  const target = service.scienceTargets().find(({ id }) => id === 'sid');
+  const draft = { landing, shelter: landing, target, targetId: target.id, task: 'photo' };
+  const base = await service.planFreeMission(draft);
+  assert(!base.code);
+  const { shelter } = await service.siteCandidates();
+  const candidate = shelter.footprints.find(({ point }) => point.lon < 77.447 && point.lat > 18.435 && point.lat < 18.441);
+  assert(candidate, 'a second real refuge candidate is available');
+  const alternative = await service.planFreeMission({ ...draft, shelter: candidate.point });
+  assert(!alternative.code && alternative.transfer.ok);
+  assert(Math.abs(base.out.distanceM - alternative.out.distanceM) > 100);
+  const prep = await service.prepareContingency('free', 1, {
+    detour: { legs: alternative.shapes, itinerary: alternative.itinerary }, home: candidate.point,
+  });
+  const task = prep.timeline.segments.find(({ kind }) => kind === 'task');
+  const outcome = await service.emergencyReturn(prep, task.distanceM, { sep: true, solarRateUGyH: 27.88 });
+  const [lon, lat] = outcome.choice.coords.at(-1);
+  assertClose(lon, candidate.point.lon, 1e-7);
+  assertClose(lat, candidate.point.lat, 1e-7);
+  assert(!outcome.atHome);
+  assert(service.evaluateFreeMission(alternative, service.defaultPlanOptions()).evaluation.recommended);
+  const alerted = service.evaluateFreeMission(alternative, { ...service.defaultPlanOptions(), ...SCENARIOS.solar }).evaluation;
+  assertEqual(alerted.closest.reason.code, 'solarEvent');
+});
+
+test('free mission: unknown objective cannot claim sampling, and points outside the package are distinguished', async () => {
+  const { data, service } = await mission();
+  const shelter = data.site.points.landing, target = data.site.points.issole;
+  const options = { shelter, target, task: 'sample', targetId: null };
+  assertEqual((await service.planFreeMission(options)).code, 'samplingEvidence');
+  assertEqual((await service.planFreeMission({ ...options, target: { lon: 0, lat: 0 } })).code, 'outside');
+  const choice = await service.planFreeMission({ ...options, targetId: 'issole' });
+  assert(!choice.code && choice.plan.id === 'C');
+});
+
+test('free mission: valid screening sites are fully mapped and can be reopened', async () => {
+  const { data, service } = await mission();
+  const screen = await service.siteCandidates();
+  assert(screen.ok && screen.landing.footprints.length > 0 && screen.shelter.footprints.length > 0);
+  assert(screen.shelter.footprints.every((candidate) => candidate.passShare === 1));
+  assert(screen.landing.footprints.every(({ areaM2, passShare }) => areaM2 > 1000 && passShare >= 0.95));
+  const draft = { shelter: screen.shelter.footprints[0].point, landing: null, target: data.site.points.issole,
+    targetId: 'issole', task: 'photo' };
+  const state = { mode: 'free', draft, freeRoute: {}, planOptions: service.defaultPlanOptions(), paceKey: 'normal',
+    officialRes: 2, pointA: null, pointB: null, emergency: { routeId: '', distanceM: 0, marginView: 'off' } };
+  const restored = readScenario(data, JSON.parse(JSON.stringify(saveScenario(data, state))));
+  assert(restored.freeCalculated && restored.mode === 'free');
+  assertEqual(restored.draft.shelter.lon, draft.shelter.lon);
+});
+
+test('atlas: each official regional scene has valid assets, coordinates, and an inspectable elevation grid', async () => {
+  const base = BASE + 'atlas/';
+  const catalog = await (await fetch(base + 'regions.json')).json();
+  assertEqual(Object.keys(catalog).join(','), 'gale,arcadia');
+  for (const entry of Object.values(catalog)) {
+    const [[south, west], [north, east]] = entry.bounds;
+    assert(south < north && west < east && west >= -180 && east <= 180);
+    assert(entry.nativeM < Math.min(...entry.overviewM) && entry.geologyUnits.length > 0);
+    for (const file of Object.values(entry.files)) {
+      const bytes = await (await fetch(base + file.file)).arrayBuffer();
+      await verifySiteAsset(file, bytes);
+    }
+    const values = await readAtlasSamples(entry, base);
+    const center = atlasValueAt(entry, values, { lat: (south + north) / 2, lon: (west + east) / 2 });
+    assert(center && Number.isFinite(center.elevationM) && center.unit);
+    assertEqual(atlasValueAt(entry, values, { lat: north + 1, lon: east + 1 }), null);
+  }
 });

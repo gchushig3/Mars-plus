@@ -7,7 +7,7 @@ import { reasonText, planName, filterName, statementText } from './common.js';
 import { createDustObservations } from './dust-observations.js';
 
 export function createPlansPanel(el, { i18n, data, actions }) {
-  let ctl = {}, verdict, explainList, grid, sensBtn, sensStatus, sensTable, sensNote, dustObservations;
+  let ctl = {}, exampleResults, sensitivityBlock, verdict, explainList, grid, sensBtn, sensStatus, sensTable, sensNote, dustObservations;
   const params = data.params;
 
   function build(state) {
@@ -86,19 +86,19 @@ export function createPlansPanel(el, { i18n, data, actions }) {
       h('div', { class: 'field' }, h('label', {}, t('plans.limit'), ' ', ctl.limit), h('label', {}, t('plans.pace'), ' ', ctl.pace)),
       h('label', { class: 'field' }, t('plans.returnPolicy'), ctl.returnPolicy),
       h('label', { class: 'field' }, t('plans.returnLimit'), ctl.returnLimit),
-      verdict, explainList,
+      (exampleResults = h('div', {}, verdict, explainList,
       h('div', { class: 'note' }, t('plans.grid')), grid,
       h('div', { class: 'legend' },
         h('span', {}, h('i', { class: 'sw', style: 'background:var(--ok)' }), t('plans.viable')),
         h('span', {}, h('i', { class: 'sw', style: 'background:var(--warn)' }), t('explain.unknown')),
-        ...[1, 2, 3, 4, 5, 6].map((n) => h('span', {}, h('i', { class: 'sw', style: `background:var(--f${n})` }), `${n} ${filterName(i18n, n)}`))),
+        ...[1, 2, 3, 4, 5, 6].map((n) => h('span', {}, h('i', { class: 'sw', style: `background:var(--f${n})` }), `${n} ${filterName(i18n, n)}`))))),
     );
     // Sensitivity of the result to the sand assumption
     sensBtn = h('button', { type: 'button', class: 'btn', onclick: actions.runSensitivity }, t('sens.run'));
     sensStatus = h('div', { class: 'status', role: 'status', 'aria-live': 'polite' });
     sensTable = h('table', { class: 'data' });
     sensNote = h('div', { class: 'callout' });
-    el.append(h('h3', { class: 'subhead' }, t('sens.title')), h('p', { class: 'lead' }, t('sens.lead')), h('div', { class: 'btn-row' }, sensBtn), sensStatus, sensTable, sensNote);
+    el.append((sensitivityBlock = h('div', {}, h('h3', { class: 'subhead' }, t('sens.title')), h('p', { class: 'lead' }, t('sens.lead')), h('div', { class: 'btn-row' }, sensBtn), sensStatus, sensTable, sensNote)));
   }
 
   function updateSensitivity(state) {
@@ -148,6 +148,8 @@ export function createPlansPanel(el, { i18n, data, actions }) {
       if (solar?.count) ctl.radNote.append(' ', t('plans.radCoverage', { count: solar.count, first: solar.firstUtc, last: solar.lastUtc }));
       ctl.wayBack.hidden = !(state.planOptions.dustStormAlert || state.planOptions.solarEventAlert);
     }
+    exampleResults.hidden = sensitivityBlock.hidden = state.mode === 'free';
+    if (state.mode === 'free') return;
     updateSensitivity(state);
     if (!evaluation) return;
     const rec = evaluation.recommended;

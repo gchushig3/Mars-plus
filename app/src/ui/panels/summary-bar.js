@@ -9,8 +9,9 @@ export function createSummaryBar(el, { i18n }) {
     build() {},
     update(state) {
       const { t } = i18n;
-      const ev = state.evaluation;
-      if (!ev) return;
+      const free = state.mode === 'free';
+      const ev = free ? state.freeEvaluation?.evaluation : state.evaluation;
+      if (!ev) { clear(el); el.className = ''; return; }
       const rec = ev.recommended;
       const insufficient = !rec && ev.closest?.status === 'insufficient';
       clear(el);
@@ -18,9 +19,9 @@ export function createSummaryBar(el, { i18n }) {
       el.append(
         h('div', { class: 'summary-heading' },
           h('strong', {}, rec ? t('explain.go') : insufficient ? t('explain.unknown') : t('explain.noGo')),
-          h('span', {}, rec ? t('summary.plan', { planId: rec.planId, planName: planName(i18n, rec.planId) })
+          h('span', {}, rec ? (free ? t('free.title') : t('summary.plan', { planId: rec.planId, planName: planName(i18n, rec.planId) }))
             : insufficient ? reasonText(i18n, ev.closest.reason) : t('summary.noGo')),
-          h('a', { href: '#panel-plans' }, t('summary.why'))));
+          h('a', { href: free ? '#panel-free' : '#panel-plans' }, t('summary.why'))));
       if (rec) {
         const metrics = [
           ['departure', fmtLocalHour(rec.departure)],

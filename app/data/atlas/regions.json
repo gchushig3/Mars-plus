@@ -1,0 +1,158 @@
+{
+  "gale": {
+    "bounds": [
+      [
+        -4.923097120916606,
+        137.35333164911245
+      ],
+      [
+        -4.676180143826469,
+        137.4685288479498
+      ]
+    ],
+    "catalog": "https://www.uahirise.org/dtm/PSP_009149_1750",
+    "nativeM": 1.0117467945795,
+    "overviewM": [
+      8.3,
+      13.3
+    ],
+    "elevationM": [
+      -4365,
+      -2475
+    ],
+    "credit": "NASA/JPL-Caltech/University of Arizona \u00b7 MRO HiRISE",
+    "products": [
+      "DTEEC_009149_1750_009294_1750_U01.IMG",
+      "PSP_009149_1750_RED_C_01_ORTHO.JP2"
+    ],
+    "sourceProjection": "+proj=eqc +lat_ts=0 +lat_0=0 +lon_0=137.41 +x_0=0 +y_0=0 +R=3396190 +units=m +no_defs",
+    "geologyUnits": [
+      {
+        "index": 33,
+        "code": "Htu",
+        "color": "#cccccc",
+        "es": "Unidad de transici\u00f3n indiferenciada del Hesp\u00e9rico",
+        "en": "Hesperian transition undivided unit"
+      },
+      {
+        "index": 44,
+        "code": "AHi",
+        "color": "#ffff00",
+        "es": "Unidad de impacto del Amaz\u00f3nico y el Hesp\u00e9rico",
+        "en": "Amazonian and Hesperian impact unit"
+      }
+    ],
+    "samples": {
+      "file": "gale-samples.bin.gz",
+      "sha256": "b62415c8323ba6b4c69b24c477b70fc892cb1fd3d6c12331a08188f194eb8ac0",
+      "bytes": 1485828,
+      "width": 820,
+      "height": 1100,
+      "elevationBaseM": -4407
+    },
+    "sourceHashes": {
+      "DTEEC_009149_1750_009294_1750_U01.IMG": "74881a6f7af9f3dcacbee72cf148020467bba5fac5dec4b5349a614397455e32",
+      "PSP_009149_1750_RED_C_01_ORTHO.JP2": "b6a530e185957b7633f0a9b20f3a66e373921dda98b81a7af797f19b34461bef"
+    },
+    "files": {
+      "relief": {
+        "file": "gale-relief.png",
+        "sha256": "d87360f7ef548ab865c1d9b31d1a8cfcc028d1ec9e4dc332a4de11e5d5a24146",
+        "bytes": 895520
+      },
+      "slope": {
+        "file": "gale-slopes.png",
+        "sha256": "e4392a92861e4de2312bd3fe1561125f102b3e9bf9410b304e0b898e91eb4d46",
+        "bytes": 218135
+      },
+      "ortho": {
+        "file": "gale-ortho.png",
+        "sha256": "76901e1edb1f174e2ebaadc8049f808da7de8fef090484096c86eb35b9b0bd4f",
+        "bytes": 960197
+      },
+      "geology": {
+        "file": "gale-geology.png",
+        "sha256": "d2b16e03a3729e5447ee28582e8445077720bab847fea07b8ba30fd7647ce2d3",
+        "bytes": 5116
+      }
+    }
+  },
+  "arcadia": {
+    "bounds": [
+      [
+        39.00057115278493,
+        -170.27217463475623
+      ],
+      [
+        39.17152831087737,
+        -170.130969739559
+      ]
+    ],
+    "catalog": "https://www.uahirise.org/dtm/dtm.php?ID=ESP_060706_2195",
+    "nativeM": 1.0027557707645,
+    "overviewM": [
+      7.9,
+      9.2
+    ],
+    "elevationM": [
+      -4009,
+      -3951
+    ],
+    "credit": "NASA/JPL-Caltech/University of Arizona \u00b7 MRO HiRISE",
+    "products": [
+      "DTEEC_060706_2195_060416_2195_A01.IMG",
+      "ESP_060706_2195_RED_C_01_ORTHO.JP2"
+    ],
+    "sourceProjection": "+proj=eqc +lat_ts=35 +lat_0=0 +lon_0=189.8 +x_0=0 +y_0=0 +R=3389574.3490888 +units=m +no_defs",
+    "geologyUnits": [
+      {
+        "index": 17,
+        "code": "Av",
+        "color": "#ff6347",
+        "es": "Unidad volc\u00e1nica del Amaz\u00f3nico",
+        "en": "Amazonian volcanic unit"
+      },
+      {
+        "index": 32,
+        "code": "HNt",
+        "color": "#cdbd70",
+        "es": "Unidad de transici\u00f3n del Hesp\u00e9rico y el Noeico",
+        "en": "Hesperian and Noachian transition unit"
+      }
+    ],
+    "samples": {
+      "file": "arcadia-samples.bin.gz",
+      "sha256": "c3f5d2e7fa2957e2b0561114a7acb17cebac6120e309ebc4c59441417c9cc723",
+      "bytes": 1014475,
+      "width": 820,
+      "height": 1100,
+      "elevationBaseM": -4016
+    },
+    "sourceHashes": {
+      "DTEEC_060706_2195_060416_2195_A01.IMG": "77ecc22522d8dbaa42578804d17768abd863c4597b12c7043a9911e52d752995",
+      "ESP_060706_2195_RED_C_01_ORTHO.JP2": "253dd96ffc2d5638bad78f383df3a75922c1f9ffd5b2ecd994c061b7b39f0167"
+    },
+    "files": {
+      "relief": {
+        "file": "arcadia-relief.png",
+        "sha256": "9ca7a0df4c81e9bd2d68c70cde0a9671ffda386c24542e72ece877a8cf1f5219",
+        "bytes": 870227
+      },
+      "slope": {
+        "file": "arcadia-slopes.png",
+        "sha256": "daaf2a0b0918e2f9af733d676c316e796574c0c828aed5fd1b55fb10c25f1afa",
+        "bytes": 85469
+      },
+      "ortho": {
+        "file": "arcadia-ortho.png",
+        "sha256": "fdabe2f33cb92f8b42d52470be642ae20838e436cdbe850b772d227fe2b7227e",
+        "bytes": 1047769
+      },
+      "geology": {
+        "file": "arcadia-geology.png",
+        "sha256": "9904d60cefebebbeefc0d1e399d7cba79ba6378ca82f66f36f464e7043627da5",
+        "bytes": 5128
+      }
+    }
+  }
+}

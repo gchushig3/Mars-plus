@@ -1,13 +1,16 @@
 // AI-assisted (Claude; changes with Cursor, used by Henry). Reviewed by the MARS+ team.
 // Composition root: builds adapters, wires use cases, mounts the UI.
-import { MISSIONS, SCENARIOS, saveScenario, readScenario } from './application/scenarios.js';
+import { MISSIONS, SCENARIOS, newMissionDraft, saveScenario, readScenario } from './application/scenarios.js';
 import { createStore } from './application/store.js';
 import { createRouteSession, settleRoute } from './application/route-session.js';
 import { createMissionService } from './application/use-cases.js';
+import { atlasValueAt, readAtlasSamples } from './infrastructure/data/atlas-samples.js';
 import { createStaticSiteRepository } from './infrastructure/data/static-site-repository.js';
 import { createWorkerRouteSolver } from './infrastructure/routing/worker-route-solver.js';
 import { createLeafletMapView } from './infrastructure/map/leaflet-map-view.js';
 import { createI18n } from './ui/i18n.js';
+import { createAtlasPanel } from './ui/panels/atlas-panel.js';
+import { createFreeMissionPanel } from './ui/panels/free-mission-panel.js';
 import { createMissionPanel } from './ui/panels/mission-panel.js';
 import { createRoutePanel } from './ui/panels/route-panel.js';
 import { createPlansPanel } from './ui/panels/plans-panel.js';
@@ -42,11 +45,12 @@ async function main() {
   const i18n = createI18n({ en, es }, initialLang());
   document.documentElement.lang = i18n.lang;
   loading.textContent = i18n.t('app.loading');
+  const atlasReady = fetch('data/atlas/regions.json').then((r) => r.ok ? r.json() : {}).catch(() => ({}));
 
   // --- GLOBE first (state GLOBE) when WebGL2 is available; "?view=local" opens the EVA map directly ---
   const globeRoot = document.getElementById('globe-view');
   const viewToggle = document.getElementById('view-toggle');
-  let globe = null, globeView = null, store = null, openCoverage;
+  let globe = null, globeView = null, store = null, openCoverage, openAtlas;
   const openLocal = new URLSearchParams(location.search).get('view') === 'local';
   const flatDust = new URLSearchParams(location.search).get('dust') === 'flat';
   const openDust = new URLSearchParams(location.search).get('layer') === 'dust';
@@ -63,7 +67,7 @@ async function main() {
         specOf: productSpec,
         createFlatMap: createDustFlatMap,
       });
-      globeView = createGlobeView(globeRoot, { i18n, assetBase: 'assets/globe/', dustMaps, meta, onEnterMission: () => openCoverage?.(), preferFlat: flatDust || !webgl });
+      globeView = createGlobeView(globeRoot, { i18n, assetBase: 'assets/globe/', dustMaps, meta, onEnterMission: () => openCoverage?.(), onEnterAtlas: (key) => openAtlas?.(key), preferFlat: flatDust || !webgl });
       if (webgl) {
         globe = createWebGLGlobe(globeView.canvas, { assetBase: 'assets/globe/', meta, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
         globe.start().then(() => {
@@ -93,6 +97,9 @@ async function main() {
     return;
   }
 
+  const regions = await atlasReady;
+  const requestedAtlas = request.get('atlas');
+  const firstRegion = Object.hasOwn(regions, requestedAtlas) ? requestedAtlas : null;
   i18n.target = MISSIONS[data.site.id] ?? data.site.name;
   const map = createLeafletMapView(document.getElementById('map'), { data, assetUrl: repository.assetUrl });
   const storageKey = 'marsplus.scenario.' + data.site.id;
@@ -102,9 +109,13 @@ async function main() {
   const lastItinerary = saved?.itinerary;
   const firstPlan = service.evaluate({ ...service.defaultPlanOptions(), ...saved?.options, paceFactor: data.params.pace[paceKey] });
   const firstOptions = firstPlan.evaluation.options;
+  const initialMode = request.get('mode') === 'example' ? 'example' : request.get('mode') === 'free' ? 'free' : saved?.mode ?? 'free';
   const firstAlert = firstOptions.dustStormAlert || firstOptions.solarEventAlert;
   store = createStore({
-    view: globeView ? 'globe' : 'local',
+    view: globeView && !firstRegion ? 'globe' : 'local',
+    atlasRegion: firstRegion, atlasLayer: 'relief', atlasGeology: false, atlasProbe: null,
+    mode: initialMode, draft: saved?.draft ?? newMissionDraft(), freeRoute: null, freeEvaluation: null,
+    freeStatus: 'idle', freeSearch: null, siteCandidates: null,
     officialRes: lastItinerary?.resolutionM ?? data.routes.primaryResM,
     pick: null, pointA: lastItinerary?.pointA ?? null, pointB: lastItinerary?.pointB ?? null,
     routeStatus: { kind: 'idle' }, userRoute: null,
@@ -137,7 +148,16 @@ async function main() {
     if (settled.error) console.error(settled.error);
     store.set({ routeStatus: settled.status, userRoute: settled.userRoute });
   }
-  let comparisonSeq = 0;
+  let comparisonSeq = 0, freeSeq = 0, searchSeq = 0;
+  function updateDraft(patch) {
+    ++freeSeq;
+    ++searchSeq;
+    ++emergencySeq;
+    store.set((s) => ({
+      draft: { ...s.draft, ...patch }, pick: null, freeRoute: null, freeEvaluation: null, freeSearch: null, freeStatus: 'idle',
+      emergency: { ...s.emergency, prepared: null, result: null, distanceM: 0, farthest: null },
+    }));
+  }
   const actions = {
     pick: (which) => store.set((s) => ({ pick: s.pick === which ? null : which })),
     clear: () => {
@@ -148,6 +168,60 @@ async function main() {
       store.set({ pick: null, pointA: { ...data.site.points.landing }, pointB: { lon: data.stops.sampling.lon, lat: data.stops.sampling.lat }, userRoute: null });
       computeIfReady();
     },
+    showAtlas(key) {
+      if (key && !Object.hasOwn(regions, key)) return;
+      store.set({ atlasRegion: key, atlasProbe: null, view: 'local', pick: null });
+    },
+    setAtlasLayer: (layer) => store.set({ atlasLayer: layer }),
+    setAtlasGeology: (active) => store.set({ atlasGeology: active }),
+    setMode(mode) {
+      if (store.get().mode === mode) return;
+      ++emergencySeq;
+      store.set((s) => ({ mode, pick: null, emergency: { ...s.emergency, routeId: '', distanceM: 0, prepared: null, result: null, farthest: null } }));
+    },
+    pickFree(kind) { actions.pick('free:' + kind); },
+    setFreePoint(kind, point, id = null) {
+      if (store.get().mode !== 'free') actions.setMode('free');
+      updateDraft(kind === 'target' ? { target: point, targetId: id, task: 'photo' } : { [kind]: point });
+    },
+    setFreeTask: (task) => updateDraft({ task }),
+    chooseScienceTarget(id) {
+      const target = service.scienceTargets().find((item) => item.id === id);
+      if (target) actions.setFreePoint('target', { lon: target.lon, lat: target.lat }, id);
+    },
+    clearFree: () => updateDraft(newMissionDraft()),
+    async runFree() {
+      const { draft } = store.get();
+      if (!draft.shelter || !draft.target) return;
+      const seq = ++freeSeq;
+      store.set({ freeStatus: 'running', freeRoute: null, freeEvaluation: null });
+      try {
+        const result = await service.planFreeMission(draft);
+        if (seq !== freeSeq) return;
+        if (result.code) {
+          store.set({ freeRoute: null, freeStatus: result.code });
+          return;
+        }
+        const evaluation = service.evaluateFreeMission(result, store.get().planOptions);
+        store.set({ freeStatus: 'ready', freeRoute: result, freeEvaluation: evaluation });
+      } catch (error) {
+        console.error(error);
+        if (seq === freeSeq) store.set({ freeRoute: null, freeStatus: 'error' });
+      }
+    },
+    async findScience() {
+      const { draft, planOptions } = store.get();
+      if (!draft.shelter) return;
+      const seq = ++searchSeq;
+      store.set({ freeSearch: { status: 'running' } });
+      try {
+        const rows = await service.exploreFrom(draft.shelter, planOptions);
+        if (seq === searchSeq) store.set({ freeSearch: { status: 'ready', rows } });
+      } catch (error) {
+        console.error(error);
+        if (seq === searchSeq) store.set({ freeSearch: { status: 'error' } });
+      }
+    },
     returnLimit: () => store.get().planOptions.returnLimitMin,
     setOption: (patch) => {
       const previous = store.get();
@@ -156,7 +230,10 @@ async function main() {
       const affectsComparison = ['returnLimitMin', 'returnPolicy', 'paceFactor'].some((key) => next[key] !== prev[key]);
       if (affectsComparison) ++comparisonSeq;
       const result = service.evaluate(next);
+      ++searchSeq;
       store.set({
+        freeSearch: null,
+        freeEvaluation: previous.freeRoute ? service.evaluateFreeMission(previous.freeRoute, result.evaluation.options) : null,
         ...(affectsComparison ? { comparison: { status: 'idle' } } : {}),
         planOptions: result.evaluation.options, dustInfo: result.dustInfo, solarInfo: result.solarInfo,
         evaluation: result.evaluation, explanation: result.explanation,
@@ -164,10 +241,11 @@ async function main() {
       });
       followPlanAlerts(prev, result.evaluation.options, previous.evaluation);
     },
-    selectMission(id) {
+    selectMission(id, mode = 'example') {
       if (!Object.hasOwn(MISSIONS, id) || id === data.site.id) return;
       const url = new URL(location.href);
       url.searchParams.set('site', id);
+      url.searchParams.set('mode', mode);
       url.searchParams.set('view', 'local');
       url.searchParams.set('lang', i18n.lang);
       location.assign(url);
@@ -179,11 +257,13 @@ async function main() {
       const imported = readScenario(data, raw);
       const i = imported.itinerary;
       routes.invalidate();
-      store.set({ paceKey: imported.paceKey, officialRes: i.resolutionM, pointA: i.pointA, pointB: i.pointB,
+      updateDraft(imported.draft ?? newMissionDraft());
+      store.set({ mode: imported.mode ?? 'example', paceKey: imported.paceKey, officialRes: i.resolutionM, pointA: i.pointA, pointB: i.pointB,
         pick: null, userRoute: null, routeStatus: { kind: 'idle' },
         emergency: { ...previous.emergency, routeId: i.routeId, distanceM: i.distanceM, marginView: i.marginView, result: null } });
       actions.setOption({ ...imported.options, paceFactor: data.params.pace[imported.paceKey] });
       if (i.pointA && i.pointB) computeIfReady();
+      if (imported.freeCalculated && imported.mode === 'free') actions.runFree();
       refreshEmergencyReturn();
     },
     showAlternatives: (visible) => store.set((s) => ({ comparison: { ...s.comparison, visible } })),
@@ -262,7 +342,7 @@ async function main() {
     const now = { dust: Boolean(next.dustStormAlert), sep: Boolean(next.solarEventAlert), solarRateUGyH: next.solarRateUGyH };
     if (was.dust === now.dust && was.sep === now.sep && prev.solarRateUGyH === now.solarRateUGyH) return;
     if (now.dust || now.sep) {
-      const routeId = store.get().emergency.routeId || (previousEvaluation.recommended ?? previousEvaluation.closest)?.planId || '';
+      const routeId = store.get().mode === 'free' ? '' : store.get().emergency.routeId || (previousEvaluation.recommended ?? previousEvaluation.closest)?.planId || '';
       actions.setEmergency({ show: true, trigger: 'plan', alerts: now, routeId, marginView: 'auto' });
     } else if (store.get().emergency.trigger === 'plan') actions.setEmergency({ show: false, trigger: null, alerts: now });
   }
@@ -270,16 +350,19 @@ async function main() {
   async function prepareEmergency() {
     const s = store.get();
     if (!s.routingReady || s.routingReady === 'error') return;
-    const routeId = s.emergency.routeId || (s.evaluation.recommended ?? s.evaluation.closest)?.planId;
+    const free = s.mode === 'free';
+    const routeId = free ? 'free' : s.emergency.routeId || (s.evaluation.recommended ?? s.evaluation.closest)?.planId;
     const customCoords = routeId === 'custom' ? s.userRoute?.coords : undefined;
     const waterId = routeId?.replace(/-round$/, '');
     const isWater = data.site.waterSites?.some(({ id }) => id === waterId);
     const water = isWater ? s.waterSites.find(({ id }) => id === waterId) : null;
-    const detour = routeId?.endsWith('-round') ? water?.roundTrip : water?.detour;
+    const home = free ? s.freeRoute?.shelter : null;
+    const detour = free ? (s.freeRoute && { legs: s.freeRoute.shapes, itinerary: s.freeRoute.itinerary }) :
+      routeId?.endsWith('-round') ? water?.roundTrip : water?.detour;
     const paceFactor = s.planOptions.paceFactor;
     const resM = s.officialRes;
     const limit = s.planOptions.returnLimitMin;
-    const input = [routeId, paceFactor, resM, customCoords, detour?.legs, limit];
+    const input = [routeId, paceFactor, resM, customCoords, detour?.legs, limit, home];
     if (preparationInput?.every((value, i) => value === input[i])) {
       if (!s.emergency.result) await refreshEmergencyReturn();
       return;
@@ -287,12 +370,12 @@ async function main() {
     preparationInput = input;
     const id = ++preparationSeq;
     ++emergencySeq;
-    const ready = routeId && (routeId !== 'custom' || customCoords?.length > 1) && (!isWater || detour);
+    const ready = routeId && (!free || detour) && (routeId !== 'custom' || customCoords?.length > 1) && (!isWater || detour);
     store.set((st) => ({ emergency: { ...st.emergency, prepared: null, result: null, farthest: null, rows: null,
       status: ready ? 'preparing' : 'unavailable' } }));
     if (!ready) return;
     try {
-      const prepared = await service.prepareContingency(routeId, paceFactor, { resM, customCoords, detour, limit });
+      const prepared = await service.prepareContingency(routeId, paceFactor, { resM, customCoords, detour, limit, home });
       if (id !== preparationSeq) return;
       if (!prepared.timeline) {
         store.set((st) => ({ emergency: { ...st.emergency, status: prepared.status } }));
@@ -318,7 +401,7 @@ async function main() {
   let waterSeq = 0;
   async function refreshWater() {
     const s = store.get();
-    if (!s.routingReady || s.routingReady === 'error') return;
+    if (s.mode !== 'example' || !s.routingReady || s.routingReady === 'error') return;
     const id = ++waterSeq;
     try {
       const list = await service.waterDetours(s.evaluation);
@@ -326,22 +409,40 @@ async function main() {
       store.set({ waterSites: list });
     } catch (err) { console.error(err); }
   }
+  let probeSeq = 0;
+  const atlasCache = new Map();
+  async function inspectAtlas(key, point) {
+    const seq = ++probeSeq;
+    const entry = regions[key];
+    const current = () => seq === probeSeq && store.get().atlasRegion === key;
+    store.set({ atlasProbe: { point, status: 'loading' } });
+    try {
+      if (!atlasCache.has(key)) atlasCache.set(key, readAtlasSamples(entry).catch((error) => { atlasCache.delete(key); throw error; }));
+      const data = await atlasCache.get(key);
+      if (current()) store.set({ atlasProbe: { point, status: 'ready', value: atlasValueAt(entry, data, point) } });
+    } catch (error) {
+      console.error(error);
+      if (current()) store.set({ atlasProbe: { point, status: 'error' } });
+    }
+  }
   map.onClick((p) => {
-    const { pick } = store.get();
+    const { pick, atlasRegion } = store.get();
+    if (atlasRegion) { inspectAtlas(atlasRegion, p); return; }
     if (!pick) return;
+    if (pick.startsWith('free:')) { actions.setFreePoint(pick.slice(5), p); return; }
     store.set({ [pick === 'A' ? 'pointA' : 'pointB']: p, pick: pick === 'A' && !store.get().pointB ? 'B' : null, userRoute: null, routeStatus: { kind: 'idle' } });
     computeIfReady();
   });
 
   // --- panels: the answer first (GO / NO-GO), then mission, plans, own route and details ---
   const sidebar = document.getElementById('sidebar');
-  const ctx = { i18n, data, store, actions, gravity: service.gravityFacts(), radiationReplay: service.radiationReplay() };
+  const ctx = { i18n, data, store, actions, regions, scienceTargets: service.scienceTargets(), geologyAt: service.geologyAt, gravity: service.gravityFacts(), radiationReplay: service.radiationReplay() };
   const summaryEl = document.createElement('div');
   sidebar.append(summaryEl);
   const panels = [createSummaryBar(summaryEl, ctx)];
   // What the crew acts on stays open; background and reference details start folded (less to read at once).
   // Rover photos now open from the Issole point on the map.
-  const sections = [['mission', createMissionPanel], ['plans', createPlansPanel], ['emergency', createContingencyPanel], ['route', createRoutePanel]];
+  const sections = [['atlas', createAtlasPanel], ['free', createFreeMissionPanel], ['mission', createMissionPanel], ['plans', createPlansPanel], ['emergency', createContingencyPanel], ['route', createRoutePanel]];
   const folded = [['weather', createWeatherPanel], ['radiation', createRadiationPanel], ['geology', createGeologyPanel], ['gravity', createGravityPanel], ['assumptions', createAssumptionsPanel], ['sources', createSourcesPanel]];
   for (const [id, factory] of sections) {
     const el = document.createElement('section'); el.className = 'section'; el.id = `panel-${id}`; sidebar.append(el); panels.push(factory(el, ctx));
@@ -363,6 +464,10 @@ async function main() {
     document.querySelectorAll('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === i18n.lang)));
     helpBtn.setAttribute('aria-label', t('welcome.help')); helpBtn.title = t('welcome.help');
     document.getElementById('skip').textContent = t('app.skip');
+    const atlasToggle = document.getElementById('atlas-toggle');
+    atlasToggle.textContent = 'Atlas';
+    atlasToggle.setAttribute('aria-label', t('atlas.title'));
+    atlasToggle.title = t('atlas.title');
     map.setLabels(i18n.html);
     renderReturnMargin(store.get().emergency);
     renderEmergency(store.get().emergency);
@@ -377,16 +482,27 @@ async function main() {
   };
 
   // --- view switching: GLOBE <-> LOCAL (EVA map) ---
+  const atlasToggle = document.getElementById('atlas-toggle');
+  atlasToggle.hidden = !Object.keys(regions).length;
+  atlasToggle.addEventListener('click', () => actions.showAtlas(store.get().atlasRegion ? null : Object.keys(regions)[0]));
+  function applyAtlas(state) {
+    const key = state.atlasRegion;
+    sidebar.classList.toggle('atlas-active', Boolean(key));
+    document.getElementById('map-wrap').classList.toggle('atlas-active', Boolean(key));
+    atlasToggle.setAttribute('aria-pressed', String(Boolean(key)));
+    map.showAtlas(regions[key], state.atlasLayer, state.atlasGeology);
+  }
   viewToggle.hidden = !globeView && !openLocal;
   viewToggle.addEventListener('click', () => {
     if (openLocal) {
       const url = new URL(location.href);
       url.searchParams.delete('view');
+      url.searchParams.delete('atlas');
       url.searchParams.set('lang', i18n.lang);
       location.assign(url);
       return;
     }
-    store.set((s) => ({ view: s.view === 'globe' ? 'local' : 'globe' }));
+    store.set((s) => ({ view: s.view === 'globe' ? 'local' : 'globe', atlasRegion: null }));
   });
   function applyView(view) {
     const onGlobe = view === 'globe' && Boolean(globeView);
@@ -421,15 +537,25 @@ async function main() {
 
   let last = {};
   store.subscribe((s) => {
-    if (s.planOptions !== last.planOptions || s.paceKey !== last.paceKey ||
+    if (s.draft !== last.draft || s.mode !== last.mode || Boolean(s.freeRoute) !== Boolean(last.freeRoute) || s.planOptions !== last.planOptions || s.paceKey !== last.paceKey ||
       s.officialRes !== last.officialRes || s.pointA !== last.pointA || s.pointB !== last.pointB ||
       s.emergency.routeId !== last.emergency?.routeId || s.emergency.distanceM !== last.emergency?.distanceM ||
       s.emergency.marginView !== last.emergency?.marginView) {
       try { sessionStorage.setItem(storageKey, JSON.stringify(saveScenario(data, s))); } catch { /* Browser storage unavailable. */ }
     }
     if (s.view !== last.view) { applyView(s.view); if (s.view === 'globe') globeView?.focus(); }
+    if (s.atlasProbe !== last.atlasProbe || s.atlasRegion !== last.atlasRegion) {
+      map.showAtlasPoint(s.atlasRegion ? s.atlasProbe?.point : null);
+    }
+    if (s.atlasRegion !== last.atlasRegion || s.atlasLayer !== last.atlasLayer || s.atlasGeology !== last.atlasGeology) applyAtlas(s);
+    document.getElementById('panel-mission').hidden = s.mode !== 'example';
     panels.forEach((p) => p.update(s));
     if (s.officialRes !== last.officialRes) map.showOfficial(s.officialRes);
+    if (s.mode !== last.mode) map.setExampleVisible(s.mode === 'example');
+    if (s.mode !== last.mode || s.draft !== last.draft || s.freeRoute !== last.freeRoute) {
+      map.showFreeMission(s.mode === 'free' ? s.draft : null, s.mode === 'free' ? s.freeRoute : null);
+    }
+    if (s.siteCandidates !== last.siteCandidates) map.setSiteCandidates(s.siteCandidates, actions.setFreePoint);
     if (s.pointA !== last.pointA) map.setPoint('A', s.pointA);
     if (s.pointB !== last.pointB) map.setPoint('B', s.pointB);
     if (s.userRoute !== last.userRoute) map.showUserRoute(s.userRoute?.coords ?? null);
@@ -441,10 +567,10 @@ async function main() {
         s.emergency.marginView !== last.emergency?.marginView) {
       renderEmergency(s.emergency);
     }
-    if (s.evaluation !== last.evaluation || s.routingReady !== last.routingReady) refreshWater();
-    if (s.evaluation !== last.evaluation || s.routingReady !== last.routingReady || s.officialRes !== last.officialRes ||
+    if (s.evaluation !== last.evaluation || s.routingReady !== last.routingReady || s.mode !== last.mode) refreshWater();
+    if (s.mode !== last.mode || s.freeRoute !== last.freeRoute || s.evaluation !== last.evaluation || s.routingReady !== last.routingReady || s.officialRes !== last.officialRes ||
         s.userRoute !== last.userRoute || s.waterSites !== last.waterSites || s.emergency.routeId !== last.emergency?.routeId) queueMicrotask(prepareEmergency);
-    map.setPickCursor(Boolean(s.pick));
+    map.setPickCursor(Boolean(s.pick || s.atlasRegion));
     last = s;
   });
   document.querySelectorAll('[data-lang]').forEach((b) => b.addEventListener('click', () => {
@@ -453,15 +579,24 @@ async function main() {
   }));
   i18n.onChange(buildAll);
 
+  openAtlas = (key) => actions.showAtlas(key);
   openCoverage = () => {
     if (store.get().view !== 'globe') return;
-    store.set({ view: 'local' });
+    store.set({ view: 'local', atlasRegion: null });
     map.showPilotCoverage();
     document.getElementById('map').focus({ preventScroll: true });
   };
   globeView?.setCoverage(data.terrainMeta.bounds);
   buildAll();
+  applyAtlas(store.get());
+  document.getElementById('panel-mission').hidden = initialMode !== 'example';
   map.showOfficial(store.get().officialRes);
+  map.setExampleVisible(store.get().mode === 'example');
+  if (initialMode === 'free') {
+    map.showFreeMission(store.get().draft, null);
+    if (saved?.freeCalculated) actions.runFree();
+  }
+  service.siteCandidates().then((value) => store.set({ siteCandidates: value })).catch((error) => console.error(error));
   last = store.get();
   map.setPoint('A', last.pointA);
   map.setPoint('B', last.pointB);

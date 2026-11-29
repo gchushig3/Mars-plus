@@ -15,6 +15,8 @@ const geoStyle = (f) => ({ stroke: false, fillColor: GEO_FILL[f.properties.class
 const ROUTE_COLORS = { out: '#5ec8f2', back: '#cc8e37', straight: '#c2a198', rover: '#c792ea', water: '#e0a98b', user: '#f4f1ee' };
 const lineKey = (color, dashed = false) => dashed ? `repeating-linear-gradient(90deg,${color} 0 6px,transparent 6px 9px)` : color;
 const MAP_KEYS = {
+  landingCandidates: [['free.legend.landing', '#efc66f']],
+  shelterCandidates: [['free.legend.shelter', '#86dfac']],
   official: [['legend.out', lineKey(ROUTE_COLORS.out)], ['legend.back', lineKey(ROUTE_COLORS.back)], ['legend.straight', lineKey(ROUTE_COLORS.straight, true)]],
   water: [['layer.water', lineKey(ROUTE_COLORS.water, true)]],
   cost: [['legend.costEasy', '#46be28'], ['legend.costHard', '#fa5028'], ['legend.costBlocked', '#141414']],
@@ -64,6 +66,11 @@ export function createLeafletMapView(container, { data, assetUrl }) {
   // will walk on. CTX (6 m) stays as a silent underlay so the area around the pilot is not blank;
   // THEMIS night IR (100 m pixels, ~10 pixels for the whole walk) is not offered: it says nothing
   // at walking scale.
+  map.createPane('atlas').style.zIndex = 260;
+  map.createPane('atlasGeology').style.zIndex = 265;
+  const atlasLayers = L.layerGroup().addTo(map);
+  const atlasPoint = L.layerGroup().addTo(map);
+  let currentAtlas = null;
   map.createPane('ctxUnder').style.zIndex = 150;
   map.createPane('backup').style.zIndex = 160;
   map.createPane('crism').style.zIndex = 340;
@@ -88,6 +95,9 @@ export function createLeafletMapView(container, { data, assetUrl }) {
     }),
     crism: site.crism && L.imageOverlay(site.crism.file, crismBounds(site.crism), { pane: 'crism', opacity: 0.7, className: 'crism-overlay' }),
     official: L.layerGroup(),
+    free: L.layerGroup().addTo(map),
+    landingCandidates: L.layerGroup(),
+    shelterCandidates: L.layerGroup(),
     rover: L.polyline(routes.roverPath.coords.map(([lon, lat]) => [lat, lon]), { color: ROUTE_COLORS.rover, weight: 2, dashArray: '4 6', opacity: 0.9 }),
     user: L.layerGroup(),
     emergency: L.layerGroup(),
@@ -101,9 +111,10 @@ export function createLeafletMapView(container, { data, assetUrl }) {
 
   const profileGroups = {
     official: [], water: [], rover: [{ id: 'rover', label: 'layer.rover', coords: routes.roverPath.coords }],
-    user: [], returnMargin: [], emergency: [], alternatives: [],
+    user: [], returnMargin: [], emergency: [], alternatives: [], free: [],
   };
   let profileListener, routeHover;
+  const draftMarkers = L.layerGroup().addTo(map);
   let alternativeKeys = [];
   const visibleProfiles = () => Object.entries(profileGroups).flatMap(([group, shapes]) =>
     map.hasLayer(layers[group]) ? shapes : []);
@@ -300,10 +311,11 @@ export function createLeafletMapView(container, { data, assetUrl }) {
   };
   legend.addTo(map);
   const legendEl = legend.getContainer();
+  let freeKeys = [];
   let emergencyKeys = [], marginKeys = [], marginPolicy = 'fast';
   const renderLegends = () => {
     legendEl.replaceChildren();
-    for (const [key, entries] of Object.entries({ returnMargin: marginKeys, emergency: emergencyKeys, alternatives: alternativeKeys, ...MAP_KEYS })) {
+    for (const [key, entries] of Object.entries({ returnMargin: marginKeys, emergency: emergencyKeys, alternatives: alternativeKeys, free: freeKeys, ...MAP_KEYS })) {
       if (!entries.length || !layers[key] || !map.hasLayer(layers[key]) || (key === 'user' && !layers.user.getLayers().length)) continue;
       const section = L.DomUtil.create('section', 'map-legend-section', legendEl);
       section.dataset.layer = key;
@@ -317,7 +329,7 @@ export function createLeafletMapView(container, { data, assetUrl }) {
         const swatch = L.DomUtil.create('i', '', li);
         swatch.style.background = color;
         swatch.setAttribute('aria-hidden', 'true');
-        if (['official', 'water', 'rover', 'user', 'emergency', 'returnMargin', 'alternatives'].includes(key)) swatch.classList.add('line');
+        if (['official', 'water', 'rover', 'user', 'emergency', 'returnMargin', 'alternatives', 'free'].includes(key)) swatch.classList.add('line');
         li.append(lastT(label, values));
       }
       if (key === 'geology') L.DomUtil.create('div', 'src', section).textContent = 'Stack et al. (2020)';
@@ -374,7 +386,8 @@ export function createLeafletMapView(container, { data, assetUrl }) {
       // Only what helps the crew decide; the A → B and emergency routes appear by themselves when used.
       control = L.control.layers(
         {},
-        { [t('layer.official')]: layers.official, [t('layer.water')]: layers.water, [t('layer.cost')]: layers.cost, [t('layer.slope')]: layers.slope,
+        { [t('layer.official')]: layers.official, [t('layer.landingCandidates')]: layers.landingCandidates,
+          [t('layer.shelterCandidates')]: layers.shelterCandidates, [t('layer.water')]: layers.water, [t('layer.cost')]: layers.cost, [t('layer.slope')]: layers.slope,
           ...(!data.geologyUnavailable ? { [t('layer.geology')]: layers.geology } : {}),
           ...(layers.crism ? { [t('layer.crism')]: layers.crism } : {}), [t('layer.rover')]: layers.rover },
         { collapsed: true },
@@ -435,6 +448,89 @@ export function createLeafletMapView(container, { data, assetUrl }) {
     setPoint(which, p) {
       if (userPins[which]) { userPins[which].remove(); userPins[which] = null; }
       if (p) userPins[which] = L.marker([p.lat, p.lon], { icon: pin('ab', '#f4f1ee', which) }).addTo(map);
+    },
+    showAtlasPoint(point) {
+      atlasPoint.clearLayers();
+      if (point) L.circleMarker([point.lat, point.lon], { color: '#fff0d4', radius: 6, weight: 2,
+        fillOpacity: 0, interactive: false }).addTo(atlasPoint);
+    },
+    showAtlas(entry, key, geology) {
+      atlasLayers.clearLayers();
+      container.classList.toggle('atlas-context', Boolean(entry));
+      if (!entry) {
+        if (currentAtlas) fitPilotBounds({ animate: false });
+        currentAtlas = null;
+        return;
+      }
+      const image = (name, options) => L.imageOverlay('data/atlas/' + entry.files[name].file, entry.bounds, { ...options, interactive: false });
+      image(key, { pane: 'atlas' }).addTo(atlasLayers);
+      L.rectangle(entry.bounds, { color: '#efc66f', weight: 1, fill: false, interactive: false }).addTo(atlasLayers);
+      if (geology) image('geology', { pane: 'atlasGeology', opacity: 0.36 }).addTo(atlasLayers);
+      if (currentAtlas !== entry) map.fitBounds(entry.bounds, { padding: [18, 18], animate: false });
+      currentAtlas = entry;
+    },
+    setExampleVisible(show) {
+      if (show) layers.official.addTo(map);
+      else {
+        layers.official.remove();
+        layers.water.remove();
+      }
+    },
+    setSiteCandidates(result, onPick) {
+      if (!result?.ok) return;
+      for (const [kind, group] of [['landing', layers.landingCandidates], ['shelter', layers.shelterCandidates]]) {
+        group.clearLayers();
+        for (const candidate of result[kind].footprints) {
+          const tint = kind === 'landing' ? '#efc66f' : '#86dfac';
+          const box = L.rectangle(candidate.bounds, { color: tint, weight: 1, fillOpacity: 0.22, bubblingMouseEvents: false });
+          box.bindPopup(() => {
+            const root = L.DomUtil.create('div', 'popup-caption');
+            L.DomUtil.create('strong', '', root).textContent = lastT(kind === 'landing' ? 'free.legend.landing' : 'free.legend.shelter');
+            const values = { area: Math.round(candidate.areaM2), elevation: Math.round(candidate.elevationM),
+              slope: candidate.meanSlopeDeg.toFixed(1), percent: Math.round(candidate.passShare * 100) };
+            L.DomUtil.create('p', '', root).textContent = lastT('free.candidateMetrics', values);
+            const rule = result[kind].limit;
+            L.DomUtil.create('p', '', root).textContent = lastT('free.candidateRule', {
+              slope: rule.maxSlope, rough: rule.maxRoughM.toFixed(2), percent: rule.minShare * 100,
+            });
+            L.DomUtil.create('p', '', root).textContent = lastT('free.candidateDisclaimer');
+            const choose = L.DomUtil.create('button', 'btn', root);
+            choose.type = 'button';
+            choose.textContent = lastT(kind === 'landing' ? 'free.useLanding' : 'free.useShelter');
+            choose.addEventListener('click', () => { onPick(kind, candidate.point); box.closePopup(); });
+            return root;
+          });
+          box.addTo(group);
+        }
+      }
+    },
+    showFreeMission(draft, route) {
+      layers.free.clearLayers();
+      draftMarkers.clearLayers();
+      freeKeys = [];
+      const shapes = [];
+      if (draft) {
+        const markerKeys = { landing: ['A', '#efc66f'], shelter: ['R', '#86dfac'], target: ['★', '#69cff3'] };
+        for (const [kind, [symbol, tint]] of Object.entries(markerKeys)) {
+          const point = draft[kind];
+          if (point) L.marker([point.lat, point.lon], { icon: pin('ab', tint, symbol), keyboard: false, interactive: false })
+            .addTo(draftMarkers);
+        }
+      }
+      const lines = [['free-out', 'free.legend.out', route?.out?.coords, '#69cff3', null],
+        ['free-back', 'free.legend.back', route?.back?.coords, '#efad62', '6 5'],
+        ['free-transfer', 'free.legend.transfer', route?.transfer?.stats?.coords, '#d0a8ee', '2 6']];
+      for (const [id, label, coords, color, dash] of lines) {
+        if (!coords || coords.length < 2) continue;
+        shapes.push({ id, label, coords });
+        freeKeys.push([label, lineKey(color, Boolean(dash))]);
+        trackProfileHover(L.polyline(coords.map(([lon, lat]) => [lat, lon]), { color, weight: 5, dashArray: dash }), id)
+          .addTo(layers.free);
+      }
+      if (route?.workspace) L.circleMarker([route.workspace.lat, route.workspace.lon],
+        { radius: 5, weight: 2, color: '#fbf1d9', fillColor: '#69cff3', fillOpacity: 1, interactive: false }).addTo(draftMarkers);
+      setProfileRoutes('free', shapes);
+      renderLegends();
     },
     showUserRoute(coords) {
       layers.user.clearLayers();

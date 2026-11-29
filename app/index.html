@@ -37,11 +37,13 @@
 <link rel="modulepreload" href="src/domain/routing/route-highlights.js">
 <link rel="modulepreload" href="src/domain/terrain/cost.js">
 <link rel="modulepreload" href="src/domain/terrain/grid.js">
+  <link rel="modulepreload" href="src/domain/terrain/site-screen.js">
 <link rel="modulepreload" href="src/domain/terrain/params.js">
 <link rel="modulepreload" href="src/domain/terrain/workspace.js">
 <link rel="modulepreload" href="src/domain/validation/traverse-check.js">
 <link rel="modulepreload" href="src/domain/weather/window.js">
 <link rel="modulepreload" href="src/infrastructure/data/static-site-repository.js">
+  <link rel="modulepreload" href="src/infrastructure/data/atlas-samples.js">
 <link rel="modulepreload" href="src/infrastructure/dust/load-dust.js">
 <link rel="modulepreload" href="src/infrastructure/map/dust-flat-map.js">
 <link rel="modulepreload" href="src/infrastructure/map/leaflet-map-view.js">
@@ -58,6 +60,8 @@
 <link rel="modulepreload" href="src/ui/panels/conditions-panels.js">
 <link rel="modulepreload" href="src/ui/panels/info-panels.js">
 <link rel="modulepreload" href="src/ui/panels/mission-panel.js">
+  <link rel="modulepreload" href="src/ui/panels/free-mission-panel.js">
+  <link rel="modulepreload" href="src/ui/panels/atlas-panel.js">
 <link rel="modulepreload" href="src/ui/panels/plans-panel.js">
 <link rel="modulepreload" href="src/ui/panels/dust-observations.js">
 <link rel="modulepreload" href="src/ui/panels/route-panel.js">
@@ -88,6 +92,7 @@
     </div>
   </div>
   <div class="header-actions">
+    <button type="button" class="btn" id="atlas-toggle" aria-pressed="false" hidden>Atlas</button>
     <button type="button" class="btn" id="view-toggle" aria-pressed="false" hidden>Mars globe</button>
     <button type="button" class="icon-btn" id="help" aria-label="How to use MARS+">?</button>
     <div class="seg" role="group" aria-label="Language">

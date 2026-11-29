@@ -14,6 +14,7 @@ export function createContingencyPanel(el, { i18n, actions, data }) {
   const routeName = (id) => {
     const water = waterChoices.get(id);
     if (water) return i18n.t(`emergency.route.${water.kind}`, water);
+    if (id === 'free') return i18n.t('free.title');
     if (id === 'custom') return i18n.t('emergency.route.custom');
     return i18n.t('summary.plan', { planId: id, planName: planName(i18n, id) });
   };
@@ -86,6 +87,7 @@ export function createContingencyPanel(el, { i18n, actions, data }) {
       const { id, kind } = waterChoices.get(option.value);
       option.disabled = !state.waterSites.some((site) => site.id === id && site[kind]);
     }
+    route.closest('label').hidden = state.mode === 'free';
     route.value = e.routeId;
     margin.value = e.marginView;
     const prepared = e.prepared;

@@ -1,6 +1,7 @@
 // AI-assisted (Claude). Reviewed by the MARS+ team.
 // Shared routing core used by the Web Worker and by the main-thread fallback.
 
+import { screenSiteFootprints } from '../../domain/terrain/site-screen.js';
 import { TerrainGrid } from '../../domain/terrain/grid.js';
 import { buildCostModel } from '../../domain/terrain/cost.js';
 import { findPath } from '../../domain/routing/astar.js';
@@ -14,7 +15,8 @@ import { nearbyWorkspace } from '../../domain/terrain/workspace.js';
 import { profileSamplePoints } from '../../domain/routing/profile.js';
 
 export function createRouteCore() {
-  let grid = null, model = null, fields = null;
+  let grid = null, model = null, siteFootprints = null;
+  const fieldsByHome = new Map();
   let corridor = null;
 
   const summary = (path) => {
@@ -32,7 +34,13 @@ export function createRouteCore() {
   }
 
   return {
-    init(meta, buffer, params) { grid = new TerrainGrid(meta, buffer); model = buildCostModel(grid, params); fields = null; corridor = null; },
+    init(meta, buffer, params) { grid = new TerrainGrid(meta, buffer); model = buildCostModel(grid, params); fieldsByHome.clear(); corridor = siteFootprints = null; },
+
+    siteCandidates() {
+      if (!model) return { ok: false, code: 'notReady' };
+      siteFootprints ??= screenSiteFootprints(model);
+      return { ok: true, ...siteFootprints };
+    },
 
     scienceWorkspace(point, radiusM, platformM) {
       return nearbyWorkspace(model, point, radiusM, platformM);
@@ -76,20 +84,29 @@ export function createRouteCore() {
     },
 
     /** Builds the two return fields to the habitat (fast and dust-safe). Done once, ~1 s, in the Worker. */
-    prepareReturn(home, visibility) {
+    prepareReturn(home, visibility, fieldId = 'reference') {
       if (!model) return { ok: false, code: 'notReady' };
       const t0 = performance.now();
       const homeCell = grid.cellOf(home.lon, home.lat);
       if (homeCell < 0 || model.blocked[homeCell]) return { ok: false, code: 'blocked' };
+      const existing = fieldsByHome.get(fieldId);
+      if (existing?.homeCell === homeCell) return { ok: true, ms: 0, visibleShare: existing.visibleShare };
       const sees = viewshedMask(grid.z, grid.rows, grid.cols, grid.res, grid.cosLat, homeCell, visibility.habitatHeightM, visibility.crewEyeHeightM);
       let visible = 0;
       for (let i = 0; i < sees.length; i++) visible += sees[i];
-      fields = { fast: returnField(model, homeCell), dust: returnField(dustReturnModel(model, sees), homeCell, model) };
+      const visibleShare = visible / grid.size;
+      if (fieldId !== 'reference') {
+        const previous = [...fieldsByHome.keys()].filter((id) => id !== 'reference');
+        if (previous.length >= 2) fieldsByHome.delete(previous[0]);
+      }
+      fieldsByHome.set(fieldId, { homeCell, visibleShare,
+        fast: returnField(model, homeCell), dust: returnField(dustReturnModel(model, sees), homeCell, model) });
       return { ok: true, ms: Math.round(performance.now() - t0), visibleShare: visible / grid.size };
     },
 
     /** Batch lookup without reconstructing paths. Null = unknown terrain, Infinity = no path. */
-    returnTimes(points) {
+    returnTimes(points, fieldId = 'reference') {
+      const fields = fieldsByHome.get(fieldId);
       if (!fields) return { ok: false, code: 'notReady' };
       return { ok: true, results: points.map(({ lon, lat }) => {
         const c = grid.cellOf(lon, lat);
@@ -99,7 +116,8 @@ export function createRouteCore() {
     },
 
     /** Way home from each point under both policies (null when a policy has no route). */
-    returnsFrom(points) {
+    returnsFrom(points, fieldId = 'reference') {
+      const fields = fieldsByHome.get(fieldId);
       if (!fields) return { ok: false, code: 'notReady' };
       const results = points.map((p) => {
         const c = grid.cellOf(p.lon, p.lat);
@@ -118,6 +136,7 @@ export function createRouteCore() {
 
     /** Compare the same endpoints and measure every candidate with the nominal cost model. */
     compareRoutes(start, stop, { policy, limitMin, paceFactor }) {
+      const fields = fieldsByHome.get('reference');
       if (!model || !fields) return { ok: false, code: 'notReady' };
       const a = grid.cellOf(start.lon, start.lat), b = grid.cellOf(stop.lon, stop.lat);
       if (a < 0 || b < 0) return { ok: false, code: 'outside' };

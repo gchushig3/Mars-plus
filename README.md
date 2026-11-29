@@ -1,6 +1,6 @@
 # MARS+ — EVA planner for Mars (Jezero crater pilot)
 
-[Continuación V2 y validación](docs/es/continuacion-v2.md)
+[Continuación V2 y validación](docs/es/continuacion-v2.md) · [Planificador libre y atlas regional](docs/es/planificador-libre-y-atlas.md)
 
 **NASA Space Apps Challenge 2026 · Interplanetary Survival Guide: Martian Map**
 

@@ -11,11 +11,13 @@ const PLACES = {
   olympus: { lat: 18.65, lon: 226.2, distance: 1.24 },
   valles: { lat: -14.01, lon: 301.41, distance: 1.73 },
   hellas: { lat: -42.43, lon: 70.5, distance: 1.44 },
+  gale: { lat: -4.79, lon: 137.4, distance: 1.14, atlas: true },
+  arcadia: { lat: 39.09, lon: 189.8, distance: 1.14, atlas: true },
   jezero: { lat: 18.44, lon: 77.45, distance: 1.14 },
 };
 const LOCAL_APPROACH_DISTANCE = 1.12;
 
-export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onEnterMission, preferFlat = false }) {
+export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onEnterMission, onEnterAtlas, preferFlat = false }) {
   const { t } = i18n;
   let globe = null, activeLayer = 'viking', layerError = null, selectedPlace = null, lastUnit;
   let dustProduct = 'climatology', dustBin = 5, flat = false, flatMap = null, paintRequest = 0;
@@ -170,6 +172,7 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onEnter
     el.placesToggle.focus({ preventScroll: true });
     select(key);
     const target = PLACES[key];
+    if (target.atlas) { onEnterAtlas?.(key); return; }
     globe?.flyTo(key === 'jezero' && coverage ? { ...target, ...coverage.center } : target);
   }
 

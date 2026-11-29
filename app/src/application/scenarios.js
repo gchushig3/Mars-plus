@@ -1,5 +1,6 @@
 // Portable inputs only. Alert flags and results are computed again from the current evidence.
 export const MISSIONS = Object.freeze({ 'jezero-issole': 'Issole', 'jezero-rimplas': 'Rimplas' });
+export const newMissionDraft = () => ({ landing: null, shelter: null, target: null, targetId: null, task: 'photo' });
 export const targetOf = (site) => MISSIONS[site.id] ?? site.name;
 
 export const SCENARIOS = Object.freeze({
@@ -24,7 +25,8 @@ export function saveScenario(data, state) {
     itinerary: { routeId, pointA: state.pointA, pointB: state.pointB, resolutionM: state.officialRes,
       distanceM: e.distanceM, marginView: e.marginView },
     evidence: { dust: state.dustInfo, rad: state.solarInfo, combinedIllustration: Boolean(state.planOptions.dustStormAlert && state.planOptions.solarEventAlert) },
-    explanation: state.explanation,
+    explanation: state.mode === 'free' ? state.freeEvaluation?.explanation ?? [] : state.explanation,
+    ...(state.draft ? { mode: state.mode, draft: state.draft, freeCalculated: Boolean(state.freeRoute) } : {}),
   };
 }
 
@@ -46,7 +48,15 @@ export function readScenario(data, saved) {
       !['off', 'auto', 'fast', 'dust'].includes(i.marginView) ||
       !['', 'custom', ...routeIds].includes(i.routeId) || !pointOK(i.pointA) || !pointOK(i.pointB) ||
       (i.routeId === 'custom' && !(i.pointA && i.pointB))) throw new Error('Invalid or incompatible MARS+ scenario');
+  const d = saved.draft;
+  if (d && (!['free','example'].includes(saved.mode) || !pointOK(d.landing) || !pointOK(d.shelter) || !pointOK(d.target) ||
+      !['photo','sample'].includes(d.task) || !(d.targetId === null || typeof d.targetId === 'string'))) {
+    throw new Error('Invalid mission draft');
+  }
+  const clean = (p) => p && { lon: p.lon, lat: p.lat };
   return {
+    mode: saved.mode, draft: d && { landing: clean(d.landing), shelter: clean(d.shelter), target: clean(d.target), targetId: d.targetId, task: d.task },
+    freeCalculated: saved.freeCalculated === true,
     options: Object.fromEntries(fields.map((key) => [key, o[key]])), paceKey: saved.paceKey,
     itinerary: { routeId: i.routeId, distanceM: i.distanceM, marginView: i.marginView, resolutionM: i.resolutionM,
       pointA: i.pointA && { lon: i.pointA.lon, lat: i.pointA.lat }, pointB: i.pointB && { lon: i.pointB.lon, lat: i.pointB.lat } },

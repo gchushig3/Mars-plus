@@ -37,6 +37,9 @@ body:has(#globe-view:not([hidden])) .layout { display: none; }
   .app-header { min-height: 57px; gap: 6px; padding: 8px 10px; }
   .brand-sub { display: none; }
   .header-actions { gap: 5px; }
-  .header-actions .seg button, #view-toggle { padding-inline: 7px; }
+  .header-actions .seg button, #view-toggle, #atlas-toggle { padding-inline: 7px; font-size: 12px; }
+  .app-header .brand { gap: 6px; }
+  .brand-mark { width: 25px; height: 25px; }
+  .brand-name { font-size: 18px; }
   #view-toggle { white-space: nowrap; }
 }

@@ -11,7 +11,7 @@ import { returnBands, sampleItinerary, summarizeMargin } from '../domain/conting
 import { dustPolicy, eventRateUGyH } from '../domain/contingency/return-policy.js';
 import { radDay } from '../domain/radiation/dose.js';
 import { profileOf, indexAtDistance, nearestIndex, gradeAt } from '../domain/routing/profile.js';
-import { classMask } from '../domain/routing/route-highlights.js';
+import { classMask, pointInRing } from '../domain/routing/route-highlights.js';
 import { gravityFacts, earthEquivalentKg } from '../domain/physics/gravity.js';
 import { walkingSpeed } from '../domain/terrain/cost.js';
 import { taskMinutes } from '../domain/plans/tasks.js';
@@ -28,24 +28,30 @@ export function createMissionService({ repository, solver }) {
   const legMarginCache = new WeakMap();
   let planMargins = null;
 
-  async function ensureReturn() {
+  async function ensureReturn(home = null) {
     await solverReady;
+    if (home) {
+      const fieldId = 'refuge:' + home.lon + ',' + home.lat;
+      const result = await solver.prepareReturn(home, site.params.visibility, fieldId);
+      return result.ok ? fieldId : null;
+    }
     if (!returnReady) {
       returnReady = Promise.resolve().then(() => solver.prepareReturn(site.site.points.landing, site.params.visibility))
         .then((r) => { if (!r.ok) throw new Error(r.code); });
       returnReady.catch(() => { returnReady = null; });
     }
     await returnReady;
+    return 'reference';
   }
 
-  async function traceMargins(timeline, paceFactor, limit) {
-    await ensureReturn();
+  async function traceMargins(timeline, paceFactor, limit, fieldId = null) {
+    fieldId ??= await ensureReturn();
     const samples = sampleItinerary(timeline);
     const stops = timeline.segments.filter((s) => s.kind === 'task').map((s) => ({
       stop: s.stop, lon: s.at[0], lat: s.at[1], distanceM: s.distanceM,
     }));
     const points = [...samples, ...stops];
-    const times = await solver.returnTimes(points.map(({ lon, lat }) => ({ lon, lat })));
+    const times = await solver.returnTimes(points.map(({ lon, lat }) => ({ lon, lat })), fieldId);
     if (!times.ok) throw new Error(times.code);
     const dustFactor = dustPolicy(site.params).lowVisibilityPaceFactor;
     const factors = { fast: paceFactor, dust: paceFactor * dustFactor };
@@ -119,16 +125,90 @@ export function createMissionService({ repository, solver }) {
     },
 
     /** Evaluates every plan x departure through the filter chain and explains the outcome. */
-    evaluate(options, legs = null, margins = null) {
+    evaluate(options, legs = null, margins = null, planContext = {}) {
       const returnMargins = legs === null ? planMargins : margins;
       legs ??= this.officialLegs();
       const applied = applyDustAlert(site.params, site.dust?.jezeroTau, { ...options, dustAlertOverride: null });
       const solarInfo = radDay(site.radiation, options.radiationDay);
-      const evaluation = evaluatePlans({ ...planInput(legs), returnMargins }, {
+      const evaluation = evaluatePlans({ ...planInput(legs), ...planContext, returnMargins }, {
         ...applied.options, solarEventAlert: solarInfo.event, solarRateUGyH: solarInfo.event ? solarInfo.peakUGyH : null,
         radiationDataMissing: Boolean(solarInfo.day && (solarInfo.peakUGyH === null || !Array.isArray(site.radiation?.event?.days))),
       });
       return { evaluation, explanation: explainEvaluation(evaluation), dustInfo: applied.dustInfo, solarInfo };
+    },
+
+    async siteCandidates() {
+      await solverReady;
+      return solver.siteCandidates();
+    },
+
+    scienceTargets() {
+      const id = site.site.targetId ?? 'issole';
+      const target = site.site.points[id];
+      return [
+        { ...target, id, name: target.label, sampleDocumented: id === 'issole', localized: site.site.scienceStops?.[id] },
+        ...(site.site.waterSites ?? []),
+      ];
+    },
+
+    geologyAt(point) {
+      return site.geology.features.find(({ geometry }) =>
+        geometry?.type === 'Polygon' && pointInRing(point.lon, point.lat, geometry.coordinates[0]) &&
+        !geometry.coordinates.slice(1).some((ring) => pointInRing(point.lon, point.lat, ring)))?.properties ?? null;
+    },
+
+    /** Builds an independently routed out-and-back EVA for a user-selected refuge and objective. */
+    async planFreeMission(draft) {
+      await solverReady;
+      const { shelter, landing, target, targetId, task } = draft;
+      const { west, east, south, north } = site.terrainMeta.bounds;
+      const inside = (p) => p && p.lon >= west && p.lon <= east && p.lat >= south && p.lat <= north;
+      if (!inside(shelter) || !inside(target)) return { code: 'outside' };
+      if (task !== 'photo' && task !== 'sample') return { code: 'noWorkspace' };
+      const recorded = this.scienceTargets().find((p) => p.id === targetId && p.lon === target.lon && p.lat === target.lat);
+      if (task === 'sample' && !recorded?.sampleDocumented) return { code: 'samplingEvidence' };
+      const rule = site.site.stopTargets[task === 'sample' ? 'sampling' : 'observation'];
+      const workspace = await solver.scienceWorkspace(target, rule.searchRadiusM, rule.platformRadiusM);
+      if (!workspace) return { code: 'noWorkspace' };
+      const stop = task === 'sample' ? 'sampling' : 'observation';
+      const plan = { id: task === 'sample' ? 'C' : 'B', tasks: [task], scienceValue: 1 };
+      const params = { ...site.params, plans: [plan] };
+      const outId = 'landing_' + stop, backId = stop + '_landing';
+      const [out, back, transfer] = await Promise.all([
+        solver.route(shelter, workspace), solver.route(workspace, shelter),
+        landing && solver.route(landing, shelter),
+      ]);
+      if (!out.ok || !back.ok) return { code: (out.ok ? back : out).code };
+      if (out.stats.coords.length < 2 || back.stats.coords.length < 2) return { code: 'sameCell' };
+      const fieldId = await ensureReturn(shelter);
+      if (!fieldId) return { code: 'blocked' };
+      const legs = { [outId]: out.stats, [backId]: back.stats };
+      const itinerary = [{ legId: 'free-out', task, stop: 'free' }, { legId: 'free-back' }];
+      const shapes = [{ id: 'free-out', coords: out.stats.coords }, { id: 'free-back', coords: back.stats.coords }];
+      const trace = await solver.legTimeline(shapes);
+      if (!trace.ok) return { code: trace.code };
+      const timeline = buildTimeline(params, { id: 'free' }, trace.legs, 1, { itinerary });
+      const { summaries } = await traceMargins(timeline, 1, site.params.contingency.maxMinutesFromHabitat, fieldId);
+      return { params, plan, legs, workspace, out: out.stats, back: back.stats, transfer, shelter, shapes, itinerary,
+        geology: this.geologyAt(target), margins: { [plan.id]: summaries } };
+    },
+
+    evaluateFreeMission(result, options) {
+      const stop = result.params.tasks[result.plan.tasks[0]].stop;
+      return this.evaluate(options, result.legs, result.margins, { params: result.params, stops: { [stop]: result.workspace } });
+    },
+
+    async exploreFrom(shelter, options) {
+      const results = [];
+      // Same refuge for all candidates. Workspace and environmental filters match the selected EVA.
+      for (const target of this.scienceTargets()) {
+        const route = await this.planFreeMission({ shelter, target, targetId: target.id, task: 'photo' });
+        const result = route.code ? null : this.evaluateFreeMission(route, options).evaluation;
+        results.push({ id: target.id, name: target.name, code: route.code,
+          outcome: result?.recommended ?? result?.closest });
+      }
+      return results.sort((a, b) => Number(b.outcome?.status === 'viable') - Number(a.outcome?.status === 'viable') ||
+        (a.outcome?.totalMin ?? Infinity) - (b.outcome?.totalMin ?? Infinity));
     },
 
     radiationReplay() {
@@ -175,7 +255,7 @@ export function createMissionService({ repository, solver }) {
      * Emergency-return plan for one EVA plan, prepared before leaving: timeline of outside time and
      * the way home (fast and dust-safe) from every checkpoint. Return fields are built once in the Worker.
      */
-    async prepareContingency(routeId, paceFactor, { resM, customCoords, detour, limit = site.params.contingency.maxMinutesFromHabitat } = {}) {
+    async prepareContingency(routeId, paceFactor, { resM, customCoords, detour, home = null, limit = site.params.contingency.maxMinutesFromHabitat } = {}) {
       await solverReady;
       const official = this.officialLegs(resM);
       const plan = site.params.plans.find((p) => p.id === routeId);
@@ -193,13 +273,14 @@ export function createMissionService({ repository, solver }) {
       const tl = await solver.legTimeline(legs);
       if (!tl.ok) return { status: tl.code === 'blocked' ? 'blocked' : 'outside' };
       const timeline = buildTimeline(site.params, plan ?? { id: routeId }, tl.legs, paceFactor, { itinerary, homeEndpoints: !customCoords });
-      await ensureReturn();
+      const fieldId = await ensureReturn(home);
+      if (!fieldId) return { status: 'blocked' };
       const positions = checkpoints(timeline, site.params.contingency.stepMin).map((m) => positionAt(timeline, m));
-      const res = await solver.returnsFrom(positions);
+      const res = await solver.returnsFrom(positions, fieldId);
       if (!res.ok) throw new Error(`returnsFrom: ${res.code}`);
       const rows = positions.map((p, i) => ({ ...p, routes: res.results[i] }));
-      const { bands, summaries } = await traceMargins(timeline, paceFactor, limit);
-      return { routeId, paceFactor, timeline, rows, bands, limit, summaries };
+      const { bands, summaries } = await traceMargins(timeline, paceFactor, limit, fieldId);
+      return { routeId, paceFactor, timeline, rows, bands, limit, summaries, fieldId, home };
     },
 
     /** Constants used to turn a route into minutes and dose. */
@@ -216,7 +297,9 @@ export function createMissionService({ repository, solver }) {
     async emergencyReturn(prepared, distanceM, alerts) {
       const position = positionAtDistance(prepared.timeline, distanceM);
       if (position.atHome) return { position, atHome: true };
-      const [res, lookup] = await Promise.all([solver.returnsFrom([position]), solver.returnTimes([position])]);
+      const field = prepared.home ? await ensureReturn(prepared.home) : prepared.fieldId;
+      if (!field) throw new Error('Return field unavailable for the selected refuge');
+      const [res, lookup] = await Promise.all([solver.returnsFrom([position], field), solver.returnTimes([position], field)]);
       if (!res.ok) throw new Error(`returnsFrom: ${res.code}`);
       if (!lookup.ok) throw new Error(`returnTimes: ${lookup.code}`);
       const routes = res.results[0];

@@ -27,7 +27,7 @@ export function createWeatherPanel(el, { i18n, data }) {
   }
   function update(state) {
     if (!svg) return;
-    const rec = state.evaluation?.recommended;
+    const rec = (state.mode === 'free' ? state.freeEvaluation?.evaluation : state.evaluation)?.recommended;
     renderWeatherChart(svg, data.weather, { band: rec ? [rec.departure, rec.budgetEndHour] : null, minC: state.planOptions.minGroundTempC, title: i18n.t('weather.title') });
   }
   return { build, update };
@@ -75,7 +75,7 @@ export function createRadiationPanel(el, { i18n, data, radiationReplay }) {
       selectedDay = state.solarInfo?.day;
       renderDoseChart(svg, rad, i18n.t('radiation.title'), { day: selectedDay, lang: i18n.lang });
     }
-    const rec = state.evaluation?.recommended;
+    const rec = (state.mode === 'free' ? state.freeEvaluation?.evaluation : state.evaluation)?.recommended;
     evaLine.textContent = rec
       ? i18n.t('radiation.eva', { dose: fmt(rec.doseUGy, 0), outsideMin: fmt(rec.outsideMin, 0), share: fmt(rec.outsideShareOfSol * 100, 0) })
       : i18n.t('radiation.noEva');
