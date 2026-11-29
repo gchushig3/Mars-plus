@@ -1,6 +1,22 @@
 # Planificador libre y atlas regional
 
-MARS+ abre en el globo. **Planificar recorrido** abre el mapa completo con opciones de imagen orbital, relieve y geología. Marca un punto de partida y un destino con dos clics o escribe las coordenadas. **Calcular recorrido** muestra la distancia, la fuente y la resolución de los datos. **Perfil de elevación** permite recorrer el perfil de la línea visible. Gale y Arcadia también tienen un atlas con imágenes ortorrectificadas, elevación, pendientes y unidades geológicas.
+MARS+ empieza con **Elige una zona**. En el globo, abre **Capas de Marte** y alterna entre imagen orbital, elevación, pendiente, geología y polvo histórico. Los marcadores dorados indican sectores con mapas de mayor detalle. Puedes revisar uno de esos sectores, elegir en **Buscar una zona** o tocar cualquier punto visible de Marte. **Usar centro de la vista** permite elegir la posición bajo la mira. El **Mapa 2D** ofrece la misma selección de zona con capas de terreno y geología.
+
+Con **Abrir zona en el mapa**, el mapa se acerca al sector y muestra la fase **Define la caminata**. En Jezero aparecen los objetivos documentados y las capas locales de terreno, ciencia y candidatos de refugio o aterrizaje. En Gale y Arcadia, la imagen y el relieve o la pendiente muestran el recorte HiRISE si la capa correspondiente está activa. Selecciona el punto de partida y el destino con dos clics o escribe sus coordenadas. **Calcular recorrido** muestra distancia, fuente y resolución. **Perfil de elevación** sigue la ruta calculada.
+
+## Criterios de exploración y de una EVA
+
+| Decisión | Referencia NASA | Aplicación en MARS+ |
+| --- | --- | --- |
+| Elegir una región | El taller marciano Landing Site/Exploration Zone recopiló propuestas de zonas con valor científico, recursos y condiciones para aterrizar y operar. MarsGIS reúne sus zonas y regiones de interés. | Las capas planetarias permiten comparar regiones. Los marcadores señalan dónde hay datos de mayor detalle en el proyecto. |
+| Preparar estaciones y tareas | En el proceso de Artemis, ciencia identifica objetivos y operaciones traduce puntos de interés en estaciones, actividades y rutas que cumplen las restricciones de la tripulación. | En Jezero se pueden elegir objetivos con evidencia documentada. El refugio y la parada se usan para calcular ambas direcciones. |
+| Comprobar la caminata y el regreso | El mapa de EVA de Artemis incluye estaciones, recorridos previstos y regreso de contingencia. Sus productos incluyen tiempo, distancia al módulo y elevación. | El mapa local combina imagen, pendiente, esfuerzo, clases de terreno y geología. El modelo de Jezero compara tiempo, condiciones ambientales, dosis histórica y margen de regreso. |
+
+Fuentes de este orden de trabajo. [NASA LaRC · MarsGIS](https://software.nasa.gov/software/LAR-19183-1) · [NASA · desarrollo de EVA para Artemis](https://ntrs.nasa.gov/citations/20250006063) · [NASA · productos operativos y regreso de EVA](https://ntrs.nasa.gov/citations/20240002135)
+
+La pendiente orbital deriva del DEM MOLA a 16 píxeles por grado (~3,7 km en el ecuador). Se calcula con diferencias centrales, corrigiendo el espaciamiento este-oeste por latitud. La imagen conserva el máximo de cada bloque de 3 × 3 celdas y marca las latitudes mayores de 88° con el color de falta de datos. Los intervalos de la leyenda son de visualización. La cartografía geológica global de USGS está a escala 1:20 000 000. Ambos productos sirven para reconocer grandes rasgos. Las estimaciones de obstáculos y regreso requieren cobertura detallada. [NASA PDS · MOLA](https://pds-geosciences.wustl.edu/missions/mgs/megdr.html) · [USGS · geología global](https://pubs.usgs.gov/sim/3292/)
+
+La selección de un sitio tripulado también depende de la nave, comunicaciones, iluminación y operaciones de superficie. Los candidatos cartográficos de Jezero filtran terreno en ventanas locales y se interpretan como sitios para revisar. [NASA · criterios publicados para regiones candidatas de Artemis](https://www.nasa.gov/news-release/nasa-provides-update-on-artemis-iii-moon-landing-regions/)
 
 ## Datos que usa el cálculo
 

@@ -276,11 +276,13 @@ test('world: USGS strip reads a bounded byte range and rejects a whole-file resp
 test('world: saved orbital drafts round-trip coordinates outside both Jezero regions', async () => {
   const { data, service } = await mission();
   const draft = { shelter: { lon: 179.4, lat: 16 }, target: { lon: -179.75, lat: -3 }, landing: null, task: 'photo', targetId: null };
-  const saved = saveScenario(data, { draft, mode: 'free', orbitalRoute: { method: 'terrain' },
+  const surveyArea = { point: { lon: -179.85, lat: 15 } };
+  const saved = saveScenario(data, { draft, surveyArea, mode: 'free', orbitalRoute: { method: 'terrain' },
     paceKey: 'normal', planOptions: service.evaluate(service.defaultPlanOptions()).evaluation.options,
     pointA: null, pointB: null, officialRes: 2, emergency: { routeId: '', distanceM: 0, marginView: 'off' } });
   const restored = readScenario(data, saved);
   assertEqual(restored.draft.target.lon, -179.75);
   assertEqual(restored.draft.shelter.lat, 16);
+  assertEqual(restored.surveyPoint.lon, -179.85);
   assertEqual(restored.freeCalculated, true);
 });

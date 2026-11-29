@@ -239,9 +239,25 @@ table.data th { color: var(--muted); font-weight: 500; font-size: 12px; }
 
 #panel-free > .seg { margin: .6rem 0 .3rem; }
 .free-editor .lead { margin: .65rem 0 .95rem; }
-.planner-view, .free-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
-.planner-view label, .free-inputs label { display: grid; gap: .3rem; min-width: 0; color: var(--muted); }
-.planner-view select, .free-inputs input { width: 100%; min-width: 0; }
+.planner-area { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin: .65rem 0; }
+.planner-area strong { font-size: 1.05rem; color: var(--accent); }
+.survey-map-panel .lead { margin: .65rem 0; }
+.survey-sites-list { display: flex; flex-wrap: wrap; gap: .45rem; }
+.survey-choice { margin: .8rem 0; }
+.survey-map-panel button:disabled { opacity: .54; cursor: not-allowed; }
+.map-wrap.surveying .profile-toggle, .map-wrap.surveying .profile-drawer { display: none; }
+#map .mars-layer-menu { padding: 0; }
+#map .mars-layer-menu .leaflet-control-layers-list { padding: .45rem .65rem .65rem; }
+#map .mars-layer-menu .leaflet-control-layers-list[hidden] { display: none; }
+.map-layer-button { display: flex; align-items: center; gap: .42rem; width: 100%; min-height: 40px; padding: .3rem .7rem;
+  border: 0; border-radius: 6px; background: transparent; text-align: left; cursor: pointer; }
+.map-layer-button::before { content: ''; width: .65rem; height: .65rem; margin: 0 .17rem 3px; rotate: 45deg;
+  border: 1.5px solid currentColor; box-shadow: 2px 2px var(--panel2), 3px 3px currentColor; flex: none; }
+.map-layer-button[aria-expanded="true"] { color: var(--accent); }
+#panel-free .field[hidden] { display: none; }
+.free-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.free-inputs label { display: grid; gap: .3rem; min-width: 0; color: var(--muted); }
+.free-inputs input { width: 100%; min-width: 0; }
 .free-inputs input { padding: .45rem; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; }
 .free-points { display: grid; gap: .55rem; margin-top: 1rem; }
 .free-point { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .22rem .6rem; align-items: center;

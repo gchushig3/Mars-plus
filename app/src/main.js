@@ -52,7 +52,7 @@ async function main() {
   // --- GLOBE first (state GLOBE) when WebGL2 is available; "?view=local" opens the EVA map directly ---
   const globeRoot = document.getElementById('globe-view');
   const viewToggle = document.getElementById('view-toggle');
-  let globe = null, globeView = null, store = null, openCoverage, openAtlas;
+  let globe = null, globeView = null, store = null, openSurveyArea;
   const openLocal = new URLSearchParams(location.search).get('view') === 'local';
   const flatDust = new URLSearchParams(location.search).get('dust') === 'flat';
   const openDust = new URLSearchParams(location.search).get('layer') === 'dust';
@@ -69,17 +69,19 @@ async function main() {
         specOf: productSpec,
         createFlatMap: createDustFlatMap,
       });
-      globeView = createGlobeView(globeRoot, { i18n, assetBase: 'assets/globe/', dustMaps, meta, onEnterMission: () => openCoverage?.(), onEnterAtlas: (key) => openAtlas?.(key), preferFlat: flatDust || !webgl });
-      if (webgl) {
+      globeView = createGlobeView(globeRoot, { i18n, assetBase: 'assets/globe/', dustMaps, meta,
+        onOpenArea: (area) => openSurveyArea?.(area), preferFlat: flatDust || !webgl });
+      if (webgl && !flatDust) {
         globe = createWebGLGlobe(globeView.canvas, { assetBase: 'assets/globe/', meta, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
         globe.start().then(() => {
           globeView.attach(globe);
           if (openDust && !flatDust) globeView.showDustLayer();
         }).catch((err) => {
           console.error(err);
-          globeView.useFlat(); // the dust map still works as a flat Leaflet view
+          globeView.useFlat();
+          if (openDust) globeView.showDustLayer();
         });
-      }
+      } else if (openDust || flatDust) globeView.showDustLayer();
     } catch (err) {
       console.error(err);
       globeRoot.hidden = true; globe = null; globeView = null; loading.hidden = false;
@@ -107,6 +109,20 @@ async function main() {
   const otherId = Object.keys(MISSIONS).find((id) => id !== data.site.id);
   const otherBounds = await createStaticSiteRepository('data/', otherId).loadTerrainMeta().then(boundsOf).catch(() => null);
   const fitsAlternate = (a, b) => Boolean(otherBounds && inBounds(a, otherBounds) && inBounds(b, otherBounds));
+  const makeSurveySite = (key, bounds) => {
+    const [[south, west], [north, east]] = bounds;
+    return { key, bounds, center: { lat: (south + north) / 2, lon: (west + east) / 2 } };
+  };
+  const surveySites = [makeSurveySite('jezero', activeBounds),
+    ...Object.entries(regions).map(([key, { bounds }]) => makeSurveySite(key, bounds))];
+  const surveySite = (key) => surveySites.find((s) => s.key === key);
+  const knownArea = (key) => ({ key, point: surveySite(key).center });
+  const areaForPoint = ({ lat, lon }) => {
+    if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon)) return null;
+    const point = { lat, lon: wrapMarsLongitude(lon) };
+    const match = surveySites.find(({ bounds }) => inBounds(point, bounds));
+    return { key: match?.key ?? null, point };
+  };
   const transferKey = 'marsplus.pendingRoute.' + data.site.id;
   let pendingRoute = null;
   try {
@@ -114,7 +130,7 @@ async function main() {
     sessionStorage.removeItem(transferKey);
     if (!isDetailed(pendingRoute?.shelter) || !isDetailed(pendingRoute?.target)) pendingRoute = null;
   } catch { /* Storage is optional. */ }
-  const chooseOnMap = (s) => s.mode === 'free' && !s.atlasRegion && !['A', 'B'].includes(s.pick) &&
+  const chooseOnMap = (s) => s.mode === 'free' && s.surveyArea && !s.atlasRegion && !['A', 'B'].includes(s.pick) &&
     (s.pick?.startsWith('free:') ? s.pick.slice(5) : !s.draft.shelter ? 'shelter' : !s.draft.target ? 'target' : null);
   const requestedAtlas = request.get('atlas');
   const firstRegion = Object.hasOwn(regions, requestedAtlas) ? requestedAtlas : null;
@@ -128,12 +144,14 @@ async function main() {
   const firstPlan = service.evaluate({ ...service.defaultPlanOptions(), ...saved?.options, paceFactor: data.params.pace[paceKey] });
   const firstOptions = firstPlan.evaluation.options;
   const initialMode = request.get('mode') === 'example' ? 'example' : request.get('mode') === 'free' ? 'free' : saved?.mode ?? 'free';
+  const restoredPoint = pendingRoute?.shelter ?? saved?.surveyPoint ?? saved?.draft?.shelter ?? saved?.draft?.target;
+  const initialArea = restoredPoint ? areaForPoint(restoredPoint) : null;
   const firstAlert = firstOptions.dustStormAlert || firstOptions.solarEventAlert;
   store = createStore({
     view: globeView && !firstRegion ? 'globe' : 'local',
     atlasRegion: firstRegion, atlasLayer: 'relief', atlasGeology: false, atlasProbe: null,
     mode: initialMode, draft: pendingRoute ?? saved?.draft ?? newMissionDraft(), freeRoute: null, orbitalRoute: null, freeEvaluation: null,
-    worldBase: 'image',
+    worldBase: 'image', surveyArea: initialArea, surveyChoice: null,
     freeStatus: 'idle', freeSearch: null, siteCandidates: null,
     officialRes: lastItinerary?.resolutionM ?? data.routes.primaryResM,
     pick: null, pointA: lastItinerary?.pointA ?? null, pointB: lastItinerary?.pointB ?? null,
@@ -192,15 +210,37 @@ async function main() {
       store.set({ atlasRegion: key, atlasProbe: null, view: 'local', pick: null });
     },
     planInAtlas(key) {
-      actions.showAtlas(null);
-      actions.setMode('free');
-      map.fitRegion(regions[key].bounds);
+      actions.openSurvey({ ...knownArea(key), base: store.get().atlasLayer === 'ortho' ? 'image' : store.get().atlasLayer });
     },
-    zoomRegion(key) {
-      if (key === 'world') map.fitWorld();
-      else if (key === 'pilot') map.fitPilot();
-      else if (Object.hasOwn(regions, key)) map.fitRegion(regions[key].bounds);
-      if (matchMedia('(max-width: 900px)').matches) document.getElementById('map').scrollIntoView({ block: 'start' });
+    chooseSurvey(key) {
+      const choice = knownArea(key);
+      store.set({ surveyChoice: choice });
+      map.fitRegion(surveySite(key).bounds);
+    },
+    confirmSurvey() {
+      const { surveyChoice } = store.get();
+      if (surveyChoice) actions.openSurvey(surveyChoice);
+    },
+    openSurvey({ key, point, base }) {
+      const area = surveySite(key) ? { key, point } : { ...areaForPoint(point), labelKey: key };
+      if (!area.point) return;
+      const { surveyArea: previous, worldBase } = store.get();
+      const same = previous && ((area.key && previous.key === area.key) ||
+        (area.point.lat === previous.point.lat && area.point.lon === previous.point.lon));
+      if (!same) updateDraft(newMissionDraft());
+      actions.setMode('free');
+      store.set({ view: 'local', atlasRegion: null, surveyArea: area, surveyChoice: area, worldBase: base ?? worldBase, pick: null });
+      if (area.key) map.fitRegion(surveySite(area.key).bounds);
+      else map.focusArea(area.point);
+      document.getElementById('map').focus({ preventScroll: true });
+    },
+    reviewSurvey() {
+      const { surveyArea } = store.get();
+      if (globeView) store.set({ view: 'globe', atlasRegion: null, pick: null });
+      else {
+        store.set({ surveyArea: null, surveyChoice: surveyArea, atlasRegion: null, pick: null });
+        map.fitWorld();
+      }
     },
     focusPoint(point) { map.focusPoint(point); },
     setWorldBase(key) { store.set({ worldBase: key }); },
@@ -227,10 +267,14 @@ async function main() {
     setFreeTask: (task) => updateDraft({ task }),
     chooseScienceTarget(id) {
       const target = service.scienceTargets().find((item) => item.id === id);
-      if (target) actions.setFreePoint('target', { lon: target.lon, lat: target.lat }, id);
+      if (target) {
+        actions.setFreePoint('target', { lon: target.lon, lat: target.lat }, id);
+        map.focusPoint(target);
+      }
     },
     clearFree: () => updateDraft(newMissionDraft()),
     loadDemo() {
+      if (store.get().surveyArea?.key !== 'jezero') actions.openSurvey(knownArea('jezero'));
       const target = service.scienceTargets()[0];
       updateDraft({ ...newMissionDraft(), shelter: data.site.points.landing,
         target: { lon: target.lon, lat: target.lat }, targetId: target.id });
@@ -331,7 +375,9 @@ async function main() {
       const i = imported.itinerary;
       routes.invalidate();
       updateDraft(imported.draft ?? newMissionDraft());
-      store.set({ mode: imported.mode ?? 'example', paceKey: imported.paceKey, officialRes: i.resolutionM, pointA: i.pointA, pointB: i.pointB,
+      const origin = imported.surveyPoint ?? imported.draft?.shelter ?? imported.draft?.target;
+      store.set({ mode: imported.mode ?? 'example', ...(origin ? { surveyArea: areaForPoint(origin) } : {}),
+        paceKey: imported.paceKey, officialRes: i.resolutionM, pointA: i.pointA, pointB: i.pointB,
         pick: null, userRoute: null, routeStatus: { kind: 'idle' },
         emergency: { ...previous.emergency, routeId: i.routeId, distanceM: i.distanceM, marginView: i.marginView, result: null } });
       actions.setOption({ ...imported.options, paceFactor: data.params.pace[imported.paceKey] });
@@ -502,6 +548,11 @@ async function main() {
     const s = store.get();
     const { pick, atlasRegion } = s;
     if (atlasRegion) { inspectAtlas(atlasRegion, p); return; }
+    if (s.mode === 'free' && !s.surveyArea) {
+      const choice = areaForPoint(p);
+      if (choice) store.set({ surveyChoice: choice });
+      return;
+    }
     const kind = chooseOnMap(s);
     if (kind) { actions.setFreePoint(kind, p); return; }
     if (!pick) return;
@@ -511,7 +562,8 @@ async function main() {
 
   // --- panels: the answer first (GO / NO-GO), then mission, plans, own route and details ---
   const sidebar = document.getElementById('sidebar');
-  const ctx = { i18n, data, store, actions, regions, isDetailed, fitsAlternate, scienceTargets: service.scienceTargets(), geologyAt: service.geologyAt, gravity: service.gravityFacts(), radiationReplay: service.radiationReplay() };
+  const ctx = { i18n, data, store, actions, surveySites, regions, isDetailed, fitsAlternate, scienceTargets: service.scienceTargets(),
+    geologyAt: service.geologyAt, gravity: service.gravityFacts(), radiationReplay: service.radiationReplay() };
   const summaryEl = document.createElement('div');
   sidebar.append(summaryEl);
   const panels = [createSummaryBar(summaryEl, ctx)];
@@ -544,6 +596,7 @@ async function main() {
     atlasToggle.setAttribute('aria-label', t('atlas.title'));
     atlasToggle.title = t('atlas.title');
     map.setLabels(i18n.html);
+    map.setSurveySites(surveySites, actions.chooseSurvey, i18n.t);
     renderReturnMargin(store.get().emergency);
     renderEmergency(store.get().emergency);
     map.setWaterSites(store.get().waterSites);
@@ -578,13 +631,18 @@ async function main() {
       location.assign(url);
       return;
     }
-    store.set((s) => ({ view: s.view === 'globe' ? 'local' : 'globe', atlasRegion: null }));
+    const s = store.get();
+    if (s.view === 'globe') {
+      store.set({ view: 'local', atlasRegion: null, worldBase: globeView.mapBase });
+      if (!s.surveyArea) map.fitWorld();
+    } else actions.reviewSurvey();
   });
   let shownMap = false;
   function applyView(view) {
     const onGlobe = view === 'globe' && Boolean(globeView);
     globeRoot.hidden = !onGlobe;
     if (globe) (onGlobe ? globe.resume() : globe.pause());
+    if (onGlobe) globeView.refresh();
     document.getElementById('subtitle').textContent = i18n.t(onGlobe ? 'app.globeSubtitle' : 'app.subtitle');
     viewToggle.textContent = i18n.t(onGlobe ? 'app.toMap' : 'app.toGlobe');
     viewToggle.setAttribute('aria-pressed', String(onGlobe));
@@ -592,7 +650,10 @@ async function main() {
       map.invalidate();
       if (!shownMap) {
         shownMap = true;
-        if (store.get().mode === 'example') map.fitPilot();
+        const s = store.get();
+        if (s.mode === 'example') map.fitPilot();
+        else if (s.surveyArea?.key) map.fitRegion(surveySite(s.surveyArea.key).bounds);
+        else if (s.surveyArea) map.focusArea(s.surveyArea.point);
         else map.fitWorld();
       }
     }
@@ -633,21 +694,26 @@ async function main() {
   mapWrap.append(hint, quick);
   function reflectPlanning(s) {
     const kind = chooseOnMap(s);
-    map.setPickCursor(Boolean(kind || s.pick || s.atlasRegion));
-    hint.hidden = !kind;
+    const surveying = s.mode === 'free' && !s.surveyArea && !s.atlasRegion;
+    mapWrap.classList.toggle('surveying', surveying);
+    map.setPickCursor(Boolean(surveying || kind || s.pick || s.atlasRegion));
+    hint.hidden = !(kind || surveying);
     if (kind) hint.textContent = i18n.t(`world.mapPick.${kind}`);
-    const pair = s.mode === 'free' && !s.atlasRegion && !kind && s.draft.shelter && s.draft.target;
+    else if (surveying) hint.textContent = i18n.t('survey.mapHint');
+    const pair = s.mode === 'free' && s.surveyArea && !s.atlasRegion && !kind && s.draft.shelter && s.draft.target;
     quick.hidden = !pair;
     quick.disabled = s.freeStatus === 'running';
     quick.textContent = i18n.t(s.freeStatus === 'idle' ? 'world.calculate' :
       s.freeStatus === 'running' ? 'world.calculating' : 'world.result');
     sidebar.classList.toggle('planner-free', s.mode === 'free');
     sidebar.classList.toggle('planner-eva', Boolean(s.freeRoute));
+    map.setSurveyMode(surveying, s.mode === 'example' || s.surveyArea?.key === 'jezero', s.surveyChoice?.point);
   }
 
   let last = {};
+  map.onBaseChange(actions.setWorldBase);
   store.subscribe((s) => {
-    if (s.draft !== last.draft || s.mode !== last.mode || Boolean(s.freeRoute || s.orbitalRoute) !== Boolean(last.freeRoute || last.orbitalRoute) || s.planOptions !== last.planOptions || s.paceKey !== last.paceKey ||
+    if (s.draft !== last.draft || s.surveyArea !== last.surveyArea || s.mode !== last.mode || Boolean(s.freeRoute || s.orbitalRoute) !== Boolean(last.freeRoute || last.orbitalRoute) || s.planOptions !== last.planOptions || s.paceKey !== last.paceKey ||
       s.officialRes !== last.officialRes || s.pointA !== last.pointA || s.pointB !== last.pointB ||
       s.emergency.routeId !== last.emergency?.routeId || s.emergency.distanceM !== last.emergency?.distanceM ||
       s.emergency.marginView !== last.emergency?.marginView) {
@@ -691,14 +757,8 @@ async function main() {
   }));
   i18n.onChange(buildAll);
 
-  openAtlas = (key) => actions.showAtlas(key);
-  openCoverage = () => {
-    if (store.get().view !== 'globe') return;
-    store.set({ view: 'local', atlasRegion: null });
-    map.showPilotCoverage();
-    document.getElementById('map').focus({ preventScroll: true });
-  };
-  globeView?.setCoverage(data.terrainMeta.bounds);
+  openSurveyArea = actions.openSurvey;
+  globeView?.setSurveySites(surveySites);
   buildAll();
   applyAtlas(store.get());
   document.getElementById('panel-mission').hidden = initialMode !== 'example';

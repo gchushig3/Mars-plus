@@ -26,6 +26,7 @@ export function saveScenario(data, state) {
       distanceM: e.distanceM, marginView: e.marginView },
     evidence: { dust: state.dustInfo, rad: state.solarInfo, combinedIllustration: Boolean(state.planOptions.dustStormAlert && state.planOptions.solarEventAlert) },
     explanation: state.mode === 'free' ? state.freeEvaluation?.explanation ?? [] : state.explanation,
+    ...(state.surveyArea ? { surveyPoint: state.surveyArea.point } : {}),
     ...(state.draft ? { mode: state.mode, draft: state.draft, freeCalculated: Boolean(state.freeRoute || state.orbitalRoute) } : {}),
   };
 }
@@ -51,13 +52,16 @@ export function readScenario(data, saved) {
   const d = saved.draft;
   const worldPointOK = (p) => p === null || (Number.isFinite(p?.lon) && Math.abs(p.lon) <= 180 &&
     Number.isFinite(p?.lat) && Math.abs(p.lat) <= 90);
+  const surveyPoint = saved.surveyPoint ?? null;
   if (d && (!['free','example'].includes(saved.mode) || !worldPointOK(d.landing) || !worldPointOK(d.shelter) || !worldPointOK(d.target) ||
       !['photo','sample'].includes(d.task) || !(d.targetId === null || typeof d.targetId === 'string'))) {
     throw new Error('Invalid mission draft');
   }
+  if (!worldPointOK(surveyPoint)) throw new Error('Invalid survey area');
   const clean = (p) => p && { lon: p.lon, lat: p.lat };
   return {
     mode: saved.mode, draft: d && { landing: clean(d.landing), shelter: clean(d.shelter), target: clean(d.target), targetId: d.targetId, task: d.task },
+    surveyPoint: clean(surveyPoint),
     freeCalculated: saved.freeCalculated === true,
     options: Object.fromEntries(fields.map((key) => [key, o[key]])), paceKey: saved.paceKey,
     itinerary: { routeId: i.routeId, distanceM: i.distanceM, marginView: i.marginView, resolutionM: i.resolutionM,

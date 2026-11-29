@@ -1,39 +1,46 @@
-// AI-assisted (Cursor, used by Henry). Reviewed by the MARS+ team.
-// Equirectangular Leaflet view of the same dust grid the 3D globe draws.
-// The image's top row is north, matching the volume layout.
-
+// Flat geographic companion for global exploration when WebGL is unavailable or 2D is preferred.
 export function createDustFlatMap(container) {
   const L = window.L;
+  const bounds = [[-90, -180], [90, 180]];
   const map = L.map(container, {
-    crs: L.CRS.EPSG4326,
-    minZoom: 0,
-    maxZoom: 5,
-    zoomControl: false,
-    attributionControl: false,
-    worldCopyJump: false,
+    crs: L.CRS.EPSG4326, minZoom: -1, maxZoom: 7, zoomSnap: 0.5,
+    zoomControl: false, attributionControl: false, worldCopyJump: true,
   });
-  const fit = () => {
-    map.invalidateSize();
-    const zoom = map.getBoundsZoom([[-90, -180], [90, 180]], false);
-    map.setView([0, 0], Number.isFinite(zoom) ? zoom : 1);
-  };
+  const fit = () => { map.invalidateSize(); map.fitBounds(bounds, { animate: false }); };
   fit();
   const canvas = document.createElement('canvas');
-  const overlay = L.imageOverlay('', [[-90, -180], [90, 180]], { opacity: 0.92, interactive: false }).addTo(map);
-  const marker = L.circleMarker([18.4446, 77.4509], {
-    radius: 6, color: '#ffffff', weight: 2, fillColor: '#5ec8f2', fillOpacity: 1,
-  }).addTo(map);
-
+  const images = [-360, 0, 360].map((offset) =>
+    L.imageOverlay('assets/globe/viking-mdim21-2048.jpg', [[-90, -180 + offset], [90, 180 + offset]], { interactive: false }).addTo(map));
+  const surveyMarks = L.layerGroup().addTo(map);
+  const chosen = L.layerGroup().addTo(map);
+  const setImage = (url) => images.forEach((image) => image.setUrl(url));
   return {
+    setImage,
     setPixels(rgba, width, height) {
       canvas.width = width;
       canvas.height = height;
-      const context = canvas.getContext('2d');
-      context.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
-      overlay.setUrl(canvas.toDataURL('image/png'));
+      canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
+      setImage(canvas.toDataURL('image/png'));
     },
-    setAttribution() { fit(); },
-    setMarker(lat, lon, text) { marker.setLatLng([lat, lon]); marker.bindTooltip(text, { permanent: true, direction: 'right', className: 'dust-tip' }); },
-    invalidate() { fit(); },
+    setSites(sites, onChoose) {
+      surveyMarks.clearLayers();
+      for (const { center, name, key } of sites) {
+        const icon = L.divIcon({ className: 'g-flat-site-symbol', iconSize: [20, 20], iconAnchor: [10, 10] });
+        L.marker([center.lat, center.lon], { icon, title: name, alt: name, bubblingMouseEvents: false })
+          .on('click', () => onChoose(key)).bindTooltip(name, { direction: 'top' }).addTo(surveyMarks);
+      }
+    },
+    showSelection(point) {
+      chosen.clearLayers();
+      if (point) L.circleMarker([point.lat, point.lon], { radius: 9, color: '#fff1ca', weight: 2,
+        fillOpacity: 0, interactive: false }).addTo(chosen);
+    },
+    zoom(multiplier) { map.setZoom(map.getZoom() + (multiplier < 1 ? 1 : -1)); },
+    focus(point) { map.setView([point.lat, point.lon], 3, { animate: false }); },
+    center() { const { lat, lng } = map.getCenter(); return { lat, lon: lng }; },
+    onSelect(fn) { map.on('click', ({ latlng }) => fn({ lat: latlng.lat, lon: latlng.lng })); },
+    onMove(fn) { map.on('moveend', fn); },
+    reset: fit,
+    invalidate() { map.invalidateSize(); },
   };
 }

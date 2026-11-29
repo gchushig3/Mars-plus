@@ -1,27 +1,29 @@
 // AI-assisted (Claude; dust layer with Cursor, used by Henry). Reviewed by the MARS+ team.
-// Globe screen (state GLOBE): explore Mars in 3D and fly to Jezero to plan the EVA.
+// Compare planetary layers and choose an area before opening the route planner.
 // Layout, controls and design follow the MARS+ team's globe proposal; texts come from i18n.
 // The renderer (infrastructure/globe) and the dust maps (application/dust-maps.js) are injected
 // by main.js — this view never imports domain/ or infrastructure/.
 import { h, s, clear } from '../../shared/dom.js';
 
-const LAYER_KEYS = ['viking', 'mola', 'geology', 'dust'];
+const LAYER_KEYS = ['viking', 'mola', 'slope', 'geology', 'dust'];
 
 const PLACES = {
   olympus: { lat: 18.65, lon: 226.2, distance: 1.24 },
   valles: { lat: -14.01, lon: 301.41, distance: 1.73 },
   hellas: { lat: -42.43, lon: 70.5, distance: 1.44 },
-  gale: { lat: -4.79, lon: 137.4, distance: 1.14, atlas: true },
-  arcadia: { lat: 39.09, lon: 189.8, distance: 1.14, atlas: true },
+  gale: { lat: -4.79, lon: 137.4, distance: 1.14 },
+  arcadia: { lat: 39.09, lon: 189.8, distance: 1.14 },
   jezero: { lat: 18.44, lon: 77.45, distance: 1.14 },
 };
-const LOCAL_APPROACH_DISTANCE = 1.12;
+const MAP_BASES = { viking: 'image', mola: 'relief', geology: 'geology', slope: 'slope', dust: 'image' };
+const SLOPE_LEGEND = [['< 5°', '#79d5a1'], ['5–<10°', '#efc864'], ['10–<20°', '#f29654'], ['≥ 20°', '#b14941']];
 
-export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onEnterMission, onEnterAtlas, preferFlat = false }) {
+export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenArea, preferFlat = false }) {
   const { t } = i18n;
-  let globe = null, activeLayer = 'viking', layerError = null, selectedPlace = null, lastUnit;
+  let globe = null, activeLayer = 'viking', layerError = null, lastUnit;
   let dustProduct = 'climatology', dustBin = 5, flat = false, flatMap = null, paintRequest = 0;
-  let coverage = null;
+  let surveySites = [], selection = null, surveyReady = false, layerRequest = 0;
+  const siteButtons = [];
   const el = {};
 
   // --- static skeleton (created once; texts refreshed by setTexts) ---
@@ -30,22 +32,25 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onEnter
   el.help = h('p', { id: 'g-help', class: 'sr-only' });
   el.status = h('p', { class: 'g-status', role: 'status' });
   el.center = h('span', { class: 'g-center', 'aria-hidden': 'true' });
-  el.coveragePolygon = s('polygon');
-  el.coverageShape = s('svg', { class: 'g-coverage-shape', 'aria-hidden': 'true' }, el.coveragePolygon);
-  el.coverageButton = h('button', { type: 'button', class: 'g-coverage', hidden: true, onclick: enterMission },
-    h('span', { class: 'g-coverage-dot', 'aria-hidden': 'true' }), h('span', { class: 'g-coverage-name' }));
-  el.coverageButton.addEventListener('wheel', (event) => {
-    event.preventDefault();
-    if (event.deltaY < 0) enterMission();
-    else if (event.deltaY > 0) globe?.zoom(1.39);
-  }, { passive: false });
+  el.coverageShape = s('svg', { class: 'g-coverage-shape', 'aria-hidden': 'true' });
+  el.siteMarks = h('div', { class: 'g-site-marks' });
+  el.selectionMark = h('span', { class: 'g-selection-mark', hidden: true, 'aria-hidden': 'true' });
+  el.surveyTitle = h('h2', { id: 'globe-survey-title' });
+  el.surveyGuide = h('p', { class: 'g-survey-guide' });
+  el.surveyName = h('strong', {});
+  el.surveyInfo = h('span', {});
+  el.surveySelected = h('div', { class: 'g-survey-selected', 'aria-live': 'polite', hidden: true }, el.surveyName, el.surveyInfo);
+  el.surveyLens = h('button', { type: 'button', class: 'btn', onclick: () => selectPoint(flat ? flatMap.center() : globe?.camera) });
+  el.surveyOpen = h('button', { type: 'button', class: 'btn btn-primary', disabled: true, onclick: openSelected });
+  el.survey = h('section', { class: 'g-survey', 'aria-labelledby': 'globe-survey-title' },
+    el.surveyTitle, el.surveyGuide, el.surveySelected, h('div', { class: 'g-survey-buttons' }, el.surveyLens, el.surveyOpen));
   el.placesToggle = h('button', { type: 'button', class: 'g-round', 'aria-expanded': 'false', 'aria-controls': 'g-places', onclick: () => showPlaces(el.places.hidden) }, h('span', { class: 'g-place-icon', 'aria-hidden': 'true' }));
   el.placesTitle = h('h3', { id: 'g-places-title' });
   el.placeButtons = Object.keys(PLACES).map((key) => h('button', { type: 'button', 'data-place': key, 'aria-pressed': 'false', onclick: () => goToPlace(key) }, h('span', {}), h('small', {})));
   el.places = h('nav', { id: 'g-places', class: 'g-destinations', 'aria-labelledby': 'g-places-title', hidden: true }, el.placesTitle, ...el.placeButtons);
-  el.reset = h('button', { type: 'button', class: 'g-round', onclick: () => { showPlaces(false); showLayers(false); select(null); globe?.reset(); } }, h('span', { class: 'g-globe-icon', 'aria-hidden': 'true' }));
-  el.zoomOut = h('button', { type: 'button', onclick: () => globe?.zoom(1.39) }, h('span', { class: 'g-zoom-icon', 'aria-hidden': 'true' }));
-  el.zoomIn = h('button', { type: 'button', onclick: () => globe?.zoom(0.72) }, h('span', { class: 'g-zoom-icon plus', 'aria-hidden': 'true' }));
+  el.reset = h('button', { type: 'button', class: 'g-round', onclick: () => { showPlaces(false); showLayers(false); selectPoint(null); if (flat) flatMap.reset(); else globe?.reset(); } }, h('span', { class: 'g-globe-icon', 'aria-hidden': 'true' }));
+  el.zoomOut = h('button', { type: 'button', onclick: () => (flat ? flatMap : globe)?.zoom(1.39) }, h('span', { class: 'g-zoom-icon', 'aria-hidden': 'true' }));
+  el.zoomIn = h('button', { type: 'button', onclick: () => (flat ? flatMap : globe)?.zoom(0.72) }, h('span', { class: 'g-zoom-icon plus', 'aria-hidden': 'true' }));
   el.controls = h('div', { class: 'g-controls', role: 'group' }, h('div', { class: 'g-place-switcher' }, el.placesToggle, el.places), el.reset, h('div', { class: 'g-zoom', role: 'group' }, el.zoomOut, el.zoomIn));
   el.legendTitle = h('h3', {});
   el.legendDesc = h('p', { role: 'status' });
@@ -58,7 +63,7 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onEnter
   el.layers = h('fieldset', { id: 'g-layers', class: 'g-layers', hidden: true }, el.layersLegend, h('div', { class: 'g-layer-options' }, ...el.layerLabels));
   el.tools = h('div', { class: 'g-tools' }, h('div', { class: 'g-layer-switcher' }, el.layersToggle, el.layers));
   el.stage = h('div', { class: 'g-stage', 'data-layer': 'viking' }, el.canvas, el.flat, el.help, el.status, el.center,
-    el.coverageShape, el.coverageButton, el.legend, el.controls, el.tools);
+    el.coverageShape, el.siteMarks, el.selectionMark, el.legend, el.controls, el.tools, el.survey);
   el.source = h('a', { target: '_blank', rel: 'noopener' });
   el.credit = h('span', {});
   el.sky = h('a', { class: 'g-sky-credit', href: meta.sky.source, target: '_blank', rel: 'noopener' });
@@ -78,6 +83,7 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onEnter
 
   const layerInfo = (key) => ({
     viking: { title: t('globe.legendViking'), desc: t('globe.vikingDesc'), src: meta.viking.source, credit: meta.viking.credit },
+    slope: { title: t('globe.legendSlope'), desc: t('globe.slopeDesc'), src: meta.mola.source, credit: meta.mola.credit },
     mola: { title: t('globe.legendMola'), desc: t('globe.molaDesc'), src: meta.mola.source, credit: meta.mola.credit },
     geology: { title: t('globe.legendGeology'), desc: t('globe.geologyDesc'), src: meta.geology.source, credit: meta.geology.credit },
     dust: {
@@ -93,21 +99,29 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onEnter
     el.canvas.setAttribute('aria-label', t('globe.canvas'));
     el.canvas.textContent = t('globe.noWebgl');
     el.help.textContent = t('globe.help');
-    el.coverageButton.lastChild.textContent = t('globe.coverage');
-    el.coverageButton.setAttribute('aria-label', t('globe.openCoverage'));
-    el.coverageButton.title = t('globe.openCoverage');
+    el.surveyTitle.textContent = t('survey.title');
+    el.surveyGuide.textContent = t('survey.globeGuide');
+    el.surveyLens.textContent = t('survey.useCenter');
+    el.surveyOpen.textContent = t('survey.open');
+    siteButtons.forEach(({ key, button }) => {
+      button.lastChild.textContent = t(`place.${key}`);
+      button.setAttribute('aria-label', t('survey.inspect', { name: t(`place.${key}`) }));
+    });
+    syncFlatSites();
+    renderSelection();
     el.controls.setAttribute('aria-label', t('globe.controls'));
     for (const [btn, label] of [[el.placesToggle, 'globe.places'], [el.reset, 'globe.reset'], [el.zoomOut, 'globe.zoomOut'], [el.zoomIn, 'globe.zoomIn']]) { btn.setAttribute('aria-label', t(label)); btn.title = t(label); }
     el.placesTitle.textContent = t('globe.places');
     el.placeButtons.forEach((b) => { const k = b.dataset.place; b.children[0].textContent = t(`place.${k}`); b.children[1].textContent = t(`place.${k}Kind`); });
-    el.layersToggle.children[1].textContent = t('globe.layers');
+    el.layersToggle.children[1].textContent = t('survey.globeLayers');
     el.layersLegend.textContent = t('globe.layers');
     LAYER_KEYS.forEach((k, i) => { const s = el.layerLabels[i].lastChild; s.children[0].textContent = t(`globe.layer.${k}`); s.children[1].textContent = t(`globe.layer.${k}Src`); });
     el.sky.textContent = t('globe.skyCredit');
     el.team.textContent = t('globe.teamCredit');
     el.coords.setAttribute('aria-label', t('globe.coords'));
     renderLegend();
-    if (globe) onFrame(globe.camera);
+    if (flat) onFlatMove();
+    else if (globe) onFrame(globe.camera);
   }
 
   function renderLegend() {
@@ -131,6 +145,10 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onEnter
       el.unitNow = h('p', { class: 'g-unit-now' });
       const list = h('ul', {}, ...meta.geology.units.map((u, i) => h('li', { 'data-unit': String(i + 1) }, h('span', { class: 'g-swatch', style: `background:${u.color}`, 'aria-hidden': 'true' }), `${u.code} · ${u[i18n.lang] ?? u.en}`)));
       el.legendBody.append(el.unitNow, h('details', { class: 'g-key' }, h('summary', {}, t('globe.unitsLegend', { n: meta.geology.units.length })), list));
+    } else if (activeLayer === 'slope') {
+      const bands = [...SLOPE_LEGEND, [t('globe.slopeNoData'), '#292d34']];
+      el.legendBody.append(h('ul', { class: 'g-slope-key' }, bands.map(([label, color]) =>
+        h('li', {}, h('span', { class: 'g-swatch', style: 'background:' + color, 'aria-hidden': 'true' }), label))));
     } else if (activeLayer === 'dust') {
       const from = dustBin * 30;
       const product = h('select', {
@@ -166,53 +184,73 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onEnter
 
   function showLayers(show) { if (show) showPlaces(false); el.layers.hidden = !show; el.layersToggle.setAttribute('aria-expanded', String(show)); }
   function showPlaces(show) { if (show) showLayers(false); el.places.hidden = !show; el.placesToggle.setAttribute('aria-expanded', String(show)); }
-  function select(key) { selectedPlace = key; el.placeButtons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.place === key))); }
+  function renderSelection() {
+    el.surveySelected.hidden = !selection;
+    el.surveyOpen.disabled = !selection || !surveyReady || Boolean(el.stage.dataset.loadingLayer);
+    el.surveyLens.disabled = !flat && !globe;
+    el.placeButtons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.place === selection?.key)));
+    if (!selection) return;
+    const site = surveySites.find(({ key }) => key === selection.key);
+    el.surveyName.textContent = selection.key ? t(`place.${selection.key}`) :
+      coordinate(selection.point.lat, 'dir.N', 'dir.S') + ' · ' + coordinate(selection.point.lon, 'dir.E', 'dir.W');
+    el.surveyInfo.textContent = site ? t(`survey.note.${site.key}`) : t('survey.orbital');
+  }
+
+  function selectPoint(point, key = null) {
+    if (point && (!Number.isFinite(point.lat) || Math.abs(point.lat) > 90 || !Number.isFinite(point.lon))) return;
+    selection = point ? { key, point: { lat: point.lat, lon: ((point.lon + 180) % 360 + 360) % 360 - 180 } } : null;
+    flatMap?.showSelection(selection?.point);
+    renderSelection();
+    renderCoverage();
+  }
   function goToPlace(key) {
     showPlaces(false);
-    el.placesToggle.focus({ preventScroll: true });
-    select(key);
-    const target = PLACES[key];
-    if (target.atlas) { onEnterAtlas?.(key); return; }
-    globe?.flyTo(key === 'jezero' && coverage ? { ...target, ...coverage.center } : target);
+    const target = PLACES[key], site = surveySites.find((s) => s.key === key);
+    const point = site?.center ?? target;
+    selectPoint(point, key);
+    if (flat) flatMap.focus(point);
+    else globe?.flyTo({ ...target, ...point });
+    el.surveyOpen.focus({ preventScroll: true });
+  }
+
+  function openSelected() {
+    if (!selection || !surveyReady) return;
+    showPlaces(false);
+    showLayers(false);
+    onOpenArea?.({ ...selection, base: MAP_BASES[activeLayer] });
   }
 
   function renderCoverage() {
-    const point = !flat && coverage && globe?.project(coverage.center);
     const width = el.canvas.clientWidth, height = el.canvas.clientHeight;
-    el.coverageButton.hidden = !point || point.x < 0 || point.x > width || point.y < 0 || point.y > height;
-    if (el.coverageButton.hidden) {
-      el.coveragePolygon.removeAttribute('points');
-      return;
+    function position(marker, point) {
+      const xy = !flat && point && globe?.project(point);
+      marker.hidden = !xy || xy.x < 0 || xy.x > width || xy.y < 0 || xy.y > height;
+      if (!marker.hidden) {
+        marker.style.left = xy.x + 'px';
+        marker.style.top = xy.y + 'px';
+        marker.classList.toggle('label-left', xy.x > width - 140);
+      }
     }
-    el.coverageButton.style.left = `${point.x}px`;
-    el.coverageButton.style.top = `${point.y}px`;
-    el.coverageButton.classList.toggle('label-left', point.x > width - 165);
-    const corners = coverage.corners.map((corner) => globe.project(corner));
-    if (corners.every(Boolean)) el.coveragePolygon.setAttribute('points', corners.map(({ x, y }) => `${x},${y}`).join(' '));
-    else el.coveragePolygon.removeAttribute('points');
+    position(el.selectionMark, selection?.point);
+    for (const { key, center, corners, button, polygon } of siteButtons) {
+      position(button, center);
+      button.setAttribute('aria-pressed', String(selection?.key === key));
+      const pixels = !button.hidden && corners.map((corner) => globe.project(corner));
+      if (pixels && pixels.every(Boolean)) polygon.setAttribute('points', pixels.map(({ x, y }) => x + ',' + y).join(' '));
+      else polygon.removeAttribute('points');
+    }
   }
 
-  function applyZoomToCoverage(multiplier) {
-    if (!coverage || flat || root.hidden || multiplier >= 1 || globe.camera.distance > LOCAL_APPROACH_DISTANCE) return;
-    const point = globe.project(coverage.center);
-    const width = el.canvas.clientWidth, height = el.canvas.clientHeight;
-    if (point && Math.hypot(point.x - width / 2, point.y - height / 2) <= Math.min(width, height) * 0.16) enterMission();
+  function syncFlatSites() {
+    flatMap?.setSites(surveySites.map((site) => ({ ...site, name: t(`place.${site.key}`) })), goToPlace);
   }
 
   async function paintDust(rebuildLegend = true) {
     const request = ++paintRequest;
     const frame = await dustMaps.frame(dustProduct, dustBin);
-    if (request !== paintRequest) return;
+    if (request !== paintRequest) return false;
     if (flat) {
-      if (!flatMap) flatMap = dustMaps.createFlatMap(el.flat);
       flatMap.setPixels(frame.rgba, frame.width, frame.height);
-      flatMap.setAttribution(t(dustProduct === 'frequency' ? 'globe.dustCreditFreq' : 'globe.dustCredit'));
-      const jez = dustMaps.jezero(dustProduct, dustBin);
-      const tip = dustProduct === 'frequency'
-        ? t('globe.dustJezeroFreq', { value: jez.value == null ? t('globe.dustMissing') : jez.value })
-        : t('globe.dustJezeroCdod', { value: Number(jez.value).toFixed(2) });
-      flatMap.setMarker(jez.lat, jez.lon, tip);
-      flatMap.invalidate();
     } else if (!(globe && globe.showRaster(frame.rgba, frame.width, frame.height))) {
       throw new Error('dust raster was not shown');
     }
@@ -221,7 +259,9 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onEnter
       el.dustLs.textContent = t('globe.dustLs', { from, to: from + 30 });
     }
     if (rebuildLegend || el.legendBody.dataset.product !== dustProduct) renderLegend();
-    if (globe) onFrame(globe.camera);
+    if (flat) onFlatMove();
+    else onFrame(globe.camera);
+    return true;
   }
 
   function useFlat() {
@@ -229,10 +269,19 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onEnter
     el.stage.dataset.flat = '1';
     el.flat.hidden = false;
     el.canvas.hidden = true;
+    if (!flatMap) {
+      flatMap = dustMaps.createFlatMap(el.flat);
+      flatMap.onSelect(selectPoint);
+      flatMap.onMove(onFlatMove);
+    }
+    syncFlatSites();
+    flatMap.showSelection(selection?.point);
+    flatMap.invalidate();
+    el.status.hidden = true;
+    [el.placesToggle, el.reset, el.zoomIn, el.zoomOut, el.layersToggle].forEach((b) => { b.disabled = false; });
     renderCoverage();
-    activeLayer = 'dust';
-    el.layerInputs.forEach((input) => { input.checked = input.value === 'dust'; input.disabled = input.value !== 'dust'; });
-    return paintDust().catch((err) => { console.error(err); layerError = 'dust'; renderLegend(); });
+    renderSelection();
+    return selectLayer(activeLayer);
   }
 
   function useGlobe() {
@@ -241,38 +290,66 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onEnter
     delete el.stage.dataset.flat;
     el.flat.hidden = true;
     el.canvas.hidden = false;
-    el.layerInputs.forEach((input) => { input.disabled = false; });
-    if (activeLayer === 'dust') paintDust().catch((err) => { console.error(err); layerError = 'dust'; renderLegend(); });
+    selectLayer(activeLayer);
   }
 
   async function selectLayer(key) {
-    if (flat && key !== 'dust') return;
+    const request = ++layerRequest;
+    ++paintRequest;
     el.stage.dataset.loadingLayer = key;
+    renderSelection();
     el.legendDesc.textContent = t('globe.loadingLayer', { layer: layerInfo(key).title });
     try {
       if (key === 'dust') {
-        await paintDust(false);
-        activeLayer = 'dust';
-        layerError = null;
-      } else {
-        const ok = await globe.setLayer(key);
-        if (!ok) return;
-        activeLayer = key; layerError = null;
+        if (!(await paintDust(false))) return;
+      } else if (flat) {
+        const images = { viking: assetBase + meta.viking.full, mola: 'data/world/relief.jpg',
+          slope: 'data/world/slope.png', geology: 'data/world/geology.png' };
+        flatMap.setImage(images[key]);
+      } else if (!(await globe?.setLayer(key))) {
+        return;
       }
+      if (request !== layerRequest) return;
+      activeLayer = key;
+      layerError = null;
     } catch (err) {
+      if (request !== layerRequest) return;
       console.error(err);
       layerError = key;
-      el.layerInputs.forEach((input) => { input.checked = input.value === activeLayer; });
     } finally {
-      delete el.stage.dataset.loadingLayer;
+      if (request === layerRequest) {
+        delete el.stage.dataset.loadingLayer;
+        renderSelection();
+        el.layerInputs.forEach((input) => { input.checked = input.value === activeLayer; });
+        renderLegend();
+        if (flat) onFlatMove();
+        else if (globe) onFrame(globe.camera);
+      }
     }
-    renderLegend();
-    if (globe) onFrame(globe.camera);
+  }
+
+  function onFlatMove() {
+    if (!flat || !flatMap) return;
+    const { lat, lon } = flatMap.center();
+    el.coords.value = coordinate(lat, 'dir.N', 'dir.S') + ' · ' + coordinate(((lon + 180) % 360 + 360) % 360 - 180, 'dir.E', 'dir.W');
+    el.detail.hidden = activeLayer !== 'dust';
+    if (!el.detail.hidden) updateDustReadout(lat, lon);
   }
 
   function coordinate(value, pos, neg) { return `${Math.abs(value).toFixed(1).padStart(4, '0')}° ${value < -0.05 ? t(neg) : t(pos)}`; }
 
+  function updateDustReadout(lat, lon) {
+    const dust = dustMaps.readout(dustProduct, dustBin, lat, lon);
+    if (!dust || dust.kind === 'missing') el.detail.value = t('globe.dustMissing');
+    else if (dust.kind === 'frequency') el.detail.value = t('globe.dustReadoutFreq', { value: dust.value });
+    else {
+      const clipped = dust.clipped ? '≥' : '';
+      el.detail.value = t('globe.dustReadoutCdod', { ir: clipped + dust.ir.toFixed(2), vis: clipped + dust.vis.toFixed(2) });
+    }
+  }
+
   function onFrame(camera) {
+    if (flat) return;
     renderCoverage();
     el.coords.value = `${coordinate(camera.lat, 'dir.N', 'dir.S')} · ${coordinate(camera.lon, 'dir.E', 'dir.W')}`;
     const side = Math.min(el.canvas.clientWidth, el.canvas.clientHeight);
@@ -288,25 +365,13 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onEnter
     const sample = globe.sampleCenter();
     el.detail.hidden = activeLayer !== 'mola' && activeLayer !== 'dust';
     if ('elevationKm' in sample) el.detail.value = t('globe.elevationKm', { km: sample.elevationKm.toFixed(1) });
-    const dust = activeLayer === 'dust' ? dustMaps.readout(dustProduct, dustBin, camera.lat, camera.lon) : null;
-    if (dust?.kind === 'missing') el.detail.value = t('globe.dustMissing');
-    else if (dust?.kind === 'frequency') el.detail.value = t('globe.dustReadoutFreq', { value: dust.value });
-    else if (dust?.kind === 'cdod') {
-      const clipped = dust.clipped ? '≥' : '';
-      el.detail.value = t('globe.dustReadoutCdod', { ir: clipped + dust.ir.toFixed(2), vis: clipped + dust.vis.toFixed(2) });
-    }
+    if (activeLayer === 'dust') updateDustReadout(camera.lat, camera.lon);
     if ('unitIndex' in sample && el.unitNow && sample.unitIndex !== lastUnit) {
       lastUnit = sample.unitIndex;
       const u = meta.geology.units[sample.unitIndex - 1];
       clear(el.unitNow).append(...(u ? [h('span', { class: 'g-swatch', style: `background:${u.color}`, 'aria-hidden': 'true' }), `${u.code} · ${u[i18n.lang] ?? u.en}`] : [t('globe.noUnit')]));
       el.legendBody.querySelectorAll('[data-unit]').forEach((li) => li.toggleAttribute('aria-current', Number(li.dataset.unit) === sample.unitIndex));
     }
-  }
-
-  function enterMission() {
-    if (!coverage) return;
-    showPlaces(false); showLayers(false); select('jezero');
-    onEnterMission();
   }
 
   setTexts();
@@ -320,22 +385,32 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onEnter
     attach(g) {
       globe = g;
       globe.onFrame(onFrame);
-      globe.onUserMove(() => select(null));
-      globe.onZoom(applyZoomToCoverage);
+      globe.onSelect(selectPoint);
       el.status.hidden = true;
       [el.placesToggle, el.reset, el.zoomIn, el.zoomOut, el.layersToggle].forEach((b) => { b.disabled = false; });
       setTexts();
       onFrame(globe.camera);
     },
-    fail(messageKey) { el.status.hidden = false; el.status.textContent = t(messageKey); },
     useFlat,
-    setCoverage({ west, east, south, north }) {
-      coverage = {
-        center: { lat: (south + north) / 2, lon: (west + east) / 2 },
-        corners: [{ lat: north, lon: west }, { lat: north, lon: east }, { lat: south, lon: east }, { lat: south, lon: west }],
-      };
-      renderCoverage();
+    setSurveySites(sites) {
+      surveySites = sites;
+      siteButtons.length = 0;
+      clear(el.siteMarks);
+      clear(el.coverageShape);
+      for (const { key, center, bounds: [[south, west], [north, east]] } of sites) {
+        const polygon = s('polygon');
+        const button = h('button', { type: 'button', class: 'g-coverage', onclick: () => goToPlace(key), hidden: true },
+          h('span', { class: 'g-coverage-dot', 'aria-hidden': 'true' }), h('span', { class: 'g-coverage-name' }));
+        el.coverageShape.append(polygon);
+        el.siteMarks.append(button);
+        siteButtons.push({ key, center, corners: [{ lat: north, lon: west }, { lat: north, lon: east },
+          { lat: south, lon: east }, { lat: south, lon: west }], button, polygon });
+      }
+      surveyReady = true;
+      setTexts();
     },
+    get mapBase() { return MAP_BASES[activeLayer]; },
+    refresh() { if (flat) flatMap?.invalidate(); },
     showDustLayer() {
       const input = el.layerInputs.find((item) => item.value === 'dust');
       if (input) input.checked = true;

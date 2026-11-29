@@ -1,7 +1,7 @@
 // AI-assisted (Claude). Reviewed by the MARS+ team.
 // Phase 5 (globe): published assets, geology legend in both languages, longitude wrapping and elevation ramp.
 import { test, assert, assertClose } from './harness.js';
-import { projectSurfacePoint, wrapLongitude, GLOBE_ELEVATION_STOPS } from '../app/src/infrastructure/globe/webgl-globe.js';
+import { projectSurfacePoint, surfacePointAt, wrapLongitude, GLOBE_ELEVATION_STOPS } from '../app/src/infrastructure/globe/webgl-globe.js';
 
 const base = '../app/assets/globe/';
 const meta = () => fetch(`${base}globe.json`).then((r) => r.json());
@@ -72,5 +72,16 @@ test('globe: coverage follows the camera and disappears beyond the visible horiz
 test('globe: elevation ramp is ordered from low to high', () => {
   for (let i = 1; i < GLOBE_ELEVATION_STOPS.length; i++) {
     assert(GLOBE_ELEVATION_STOPS[i][0] > GLOBE_ELEVATION_STOPS[i - 1][0], `stop ${i} increases`);
+  }
+});
+test('globe: choosing a visible point inverts projection on desktop and mobile', () => {
+  for (const [width, height] of [[1440, 800], [390, 740]]) {
+    const camera = { lat: 15, lon: 171, distance: 2.9 };
+    const point = { lat: 32, lon: -177 };
+    const pixel = projectSurfacePoint(point, camera, width, height);
+    const picked = surfacePointAt(pixel.x, pixel.y, camera, width, height);
+    assert(Math.abs(picked.lat - point.lat) < 1e-7);
+    assert(Math.abs(picked.lon - point.lon) < 1e-7);
+    assert(surfacePointAt(0, 0, camera, width, height) === null, 'sky clicks do not select Mars');
   }
 });

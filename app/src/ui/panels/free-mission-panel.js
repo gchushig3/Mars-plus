@@ -3,9 +3,9 @@ import { clear, h } from '../../shared/dom.js';
 import { fmtLocalHour } from '../../shared/format.js';
 import { reasonText } from './common.js';
 
-export function createFreeMissionPanel(el, { i18n, data, actions, regions, isDetailed, fitsAlternate, scienceTargets, geologyAt }) {
-  let modeButtons, editor, pointRows, targetSelect, task, detail, output, findOutput, calculate, find, coverage, advanced, base;
-  let previous, baseNote, baseKey;
+export function createFreeMissionPanel(el, { i18n, data, actions, surveySites, isDetailed, fitsAlternate, scienceTargets, geologyAt }) {
+  let modeButtons, editor, pointRows, targetSelect, task, detail, output, findOutput, calculate, find, coverage, advanced;
+  let previous, heading, survey, pending, confirm, areaName, baseNote, baseKey, surveyPlaces, science;
   const positions = ['landing', 'shelter', 'target'];
   const format = (value, maximumFractionDigits = 0) => value.toLocaleString(i18n.lang, { maximumFractionDigits });
 
@@ -21,15 +21,16 @@ export function createFreeMissionPanel(el, { i18n, data, actions, regions, isDet
     task = h('select', { onchange: (e) => actions.setFreeTask(e.target.value) },
       h('option', { value: 'photo' }, t('free.photo')),
       h('option', { value: 'sample' }, t('free.sample')));
-    const views = [['world', t('world.all')], ['pilot', 'Jezero · ' + (MISSIONS[data.site.id] ?? data.site.name)],
-      ...Object.keys(regions).map((id) => [id, t(id === 'gale' ? 'atlas.gale' : 'atlas.arcadia')])];
-    const jump = h('select', { onchange: (e) => { actions.zoomRegion(e.target.value); e.target.selectedIndex = 0; } },
-      h('option', { value: '', disabled: true, selected: true }, t('world.chooseView')),
-      views.map(([id, name]) => h('option', { value: id }, name)));
-    base = h('select', { onchange: (e) => actions.setWorldBase(e.target.value) },
-      ['image', 'relief', 'geology'].map((key) => h('option', { value: key }, t(`world.base.${key}`))));
     baseNote = h('p', { class: 'note world-base-note' });
     baseKey = h('a', { href: 'https://pubs.usgs.gov/sim/3292/', target: '_blank', rel: 'noopener' }, t('world.geologyKey'));
+    surveyPlaces = surveySites.map(({ key }) => h('button', { class: 'btn', type: 'button',
+      'data-site': key, onclick: () => actions.chooseSurvey(key) }, t(`place.${key}`)));
+    pending = h('p', { class: 'note survey-choice', role: 'status' });
+    confirm = h('button', { class: 'btn btn-primary', type: 'button', onclick: actions.confirmSurvey }, t('survey.confirm'));
+    survey = h('div', { class: 'survey-map-panel' },
+      h('p', { class: 'lead' }, t('survey.mapGuide')),
+      h('div', { class: 'survey-sites-list' }, surveyPlaces), pending, confirm);
+    areaName = h('strong', {});
     pointRows = Object.fromEntries(positions.map((kind) => {
       const button = h('button', { class: 'btn', type: 'button', onclick: () => actions.pickFree(kind) }, t('world.mark'));
       const value = h('span', { class: 'free-point-value' });
@@ -66,24 +67,26 @@ export function createFreeMissionPanel(el, { i18n, data, actions, regions, isDet
     coverage = h('p', { class: 'note free-coverage' });
     findOutput = h('div', { role: 'status' });
     advanced = h('div', {}, pointRows.landing.row,
-      h('label', { class: 'field' }, t('free.targetList'), targetSelect),
       h('label', { class: 'field' }, t('free.activity'), task), detail, find, findOutput,
       h('p', { class: 'note' }, t('free.coverageNote')));
+    science = h('label', { class: 'field' }, t('free.targetList'), targetSelect);
     const planningOptions = h('details', { class: 'planner-options' },
       h('summary', {}, t('world.localOptions')),
       h('label', { class: 'field' }, t('free.coverage'), siteSelect), advanced);
     editor = h('div', { class: 'free-editor' },
-      h('p', { class: 'lead' }, t('world.lead')),
-      h('div', { class: 'planner-view' },
-        h('label', {}, t('world.moveMap'), jump), h('label', {}, t('world.mapBase'), base)),
-      baseNote, h('div', { class: 'free-points' }, pointRows.shelter.row, pointRows.target.row),
+      h('div', { class: 'planner-area' }, areaName,
+        h('button', { class: 'btn', type: 'button', onclick: actions.reviewSurvey }, t('survey.change'))),
+      h('p', { class: 'lead' }, t('survey.routeGuide')),
+      science,
+      h('div', { class: 'free-points' }, pointRows.shelter.row, pointRows.target.row),
       coverage,
       h('div', { class: 'free-actions' }, calculate,
         h('button', { class: 'btn', type: 'button', onclick: actions.clearFree }, t('world.clear'))),
       output,
       h('button', { class: 'btn planner-demo', type: 'button', onclick: actions.loadDemo }, t('world.demo')),
       planningOptions);
-    el.append(h('h2', {}, t('world.title')), h('div', { class: 'seg', role: 'group', 'aria-label': t('world.title') }, modeButtons), editor);
+    heading = h('h2', {});
+    el.append(heading, h('div', { class: 'seg', role: 'group', 'aria-label': t('world.title') }, modeButtons), baseNote, survey, editor);
   }
 
   function renderDetail(draft) {
@@ -173,9 +176,30 @@ export function createFreeMissionPanel(el, { i18n, data, actions, regions, isDet
 
   function update(state) {
     const { t } = i18n;
-    editor.hidden = state.mode !== 'free';
+    const showPlan = state.mode === 'free' && Boolean(state.surveyArea);
+    editor.hidden = !showPlan;
+    survey.hidden = state.mode !== 'free' || showPlan;
     modeButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(state.mode === (i ? 'example' : 'free'))));
+    heading.textContent = t(state.mode === 'example' ? 'free.mode.example' : showPlan ? 'survey.routeTitle' : 'survey.title');
+    const describe = (area) => area.key || area.labelKey ? t(`place.${area.key ?? area.labelKey}`) :
+      format(area.point.lat, 2) + '°, ' + format(area.point.lon, 2) + '°';
+    const note = (area) => t(area.key ? `survey.note.${area.key}` : 'survey.orbital');
+    if (state.mode === 'free') {
+      if (state.surveyArea) areaName.textContent = describe(state.surveyArea);
+      else {
+        confirm.disabled = !state.surveyChoice;
+        pending.textContent = state.surveyChoice ? describe(state.surveyChoice) + ' · ' + note(state.surveyChoice) : t('survey.none');
+        surveyPlaces.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.site === state.surveyChoice?.key)));
+      }
+    }
+    baseNote.hidden = state.worldBase === 'image';
+    if (previous?.worldBase !== state.worldBase) {
+      if (state.worldBase === 'relief') baseNote.replaceChildren(t('world.reliefKey'));
+      if (state.worldBase === 'geology') baseNote.replaceChildren(baseKey);
+      if (state.worldBase === 'slope') baseNote.replaceChildren(t('globe.slopeDesc'));
+    }
     if (editor.hidden) return;
+    science.hidden = state.surveyArea.key !== 'jezero';
     const { draft } = state;
     if (previous?.draft !== draft || previous?.pick !== state.pick) {
       for (const kind of positions) {
@@ -198,12 +222,6 @@ export function createFreeMissionPanel(el, { i18n, data, actions, regions, isDet
     const local = hasPair && ((isDetailed(draft.shelter) && isDetailed(draft.target)) || fitsAlternate(draft.shelter, draft.target));
     coverage.textContent = t(hasPair ? (local ? 'world.coverageEva' : 'world.coverageOrbital') : 'world.coverageWait');
     advanced.hidden = Boolean(draft.shelter && !isDetailed(draft.shelter));
-    if (previous?.worldBase !== state.worldBase) {
-      base.value = state.worldBase;
-      baseNote.hidden = state.worldBase === 'image';
-      if (state.worldBase === 'relief') baseNote.replaceChildren(t('world.reliefKey'));
-      else baseNote.replaceChildren(baseKey);
-    }
     calculate.disabled = !hasPair || state.freeStatus === 'running';
     find.disabled = state.routingReady !== true || !draft.shelter || state.freeSearch?.status === 'running';
     if (previous?.freeEvaluation !== state.freeEvaluation || previous?.freeStatus !== state.freeStatus ||

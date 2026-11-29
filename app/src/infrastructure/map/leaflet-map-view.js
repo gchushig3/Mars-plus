@@ -67,21 +67,29 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
   const worldSources = {
     image: ['assets/globe/viking-mdim21-full.jpg', 'https://trek.nasa.gov/mars/', 'NASA/JPL/USGS · Viking MDIM 2.1'],
     relief: ['data/world/relief.jpg', 'https://pds-geosciences.wustl.edu/missions/mgs/megdr.html', 'NASA PDS · MOLA'],
+    slope: ['data/world/slope.png', 'https://pds-geosciences.wustl.edu/missions/mgs/megdr.html', 'NASA PDS · MOLA'],
     geology: ['data/world/geology.png', 'https://pubs.usgs.gov/sim/3292/', 'USGS · Tanaka et al. (2014)'],
   };
   map.createPane('world').style.zIndex = 140;
-  const world = L.layerGroup().addTo(map);
+  const worldLayers = Object.fromEntries(Object.keys(worldSources).map((key) => [key, L.layerGroup()]));
   let worldBase = 'image';
   function setWorldBase(name) {
-    worldBase = name;
+    const world = worldLayers[name];
+    if (!world) return;
     const [file, href, credit] = worldSources[name];
-    world.clearLayers();
-    for (const offset of [-720, -360, 0, 360, 720]) {
-      const options = { pane: 'world', attribution: '<a href="' + href + '" target="_blank" rel="noopener">' + credit + '</a>' };
-      if (name === 'geology') L.imageOverlay(worldSources.image[0], [[-90, -180 + offset], [90, 180 + offset]],
-        { pane: 'world', opacity: 0.7 }).addTo(world);
-      L.imageOverlay(file, [[-90, -180 + offset], [90, 180 + offset]], options).addTo(world);
+    if (!world.getLayers().length) {
+      for (const offset of [-720, -360, 0, 360, 720]) {
+        const options = { pane: 'world', attribution: '<a href="' + href + '" target="_blank" rel="noopener">' + credit + '</a>' };
+        if (name === 'geology') L.imageOverlay(worldSources.image[0], [[-90, -180 + offset], [90, 180 + offset]],
+          { pane: 'world', opacity: 0.7 }).addTo(world);
+        L.imageOverlay(file, [[-90, -180 + offset], [90, 180 + offset]], options).addTo(world);
+      }
     }
+    worldBase = name;
+    for (const [key, layer] of Object.entries(worldLayers)) {
+      if (key !== name && map.hasLayer(layer)) layer.remove();
+    }
+    if (!map.hasLayer(world)) world.addTo(map);
   }
   setWorldBase('image');
 
@@ -113,13 +121,12 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
     const options = { pane: 'atlas', interactive: false, attribution: entry.credit };
     return { bounds: L.latLngBounds(entry.bounds),
       image: L.imageOverlay('data/atlas/' + entry.files.ortho.file, entry.bounds, options),
-      relief: L.imageOverlay('data/atlas/' + entry.files.relief.file, entry.bounds, options) };
+      relief: L.imageOverlay('data/atlas/' + entry.files.relief.file, entry.bounds, options),
+      slope: L.imageOverlay('data/atlas/' + entry.files.slope.file, entry.bounds, options) };
   });
   const footprints = L.layerGroup().addTo(map);
-  for (const bounds of [pilotBounds, ...regionalDetails.map((entry) => entry.bounds)]) {
-    L.rectangle(bounds, { color: '#f9d379', fillOpacity: 0.13, weight: 1, interactive: false }).addTo(footprints);
-    L.circleMarker(bounds.getCenter(), { radius: 4, color: '#f9d379', fillOpacity: 0.35, weight: 2, interactive: false }).addTo(footprints);
-  }
+  const areaMarker = L.layerGroup().addTo(map);
+  let surveying = true, showLocalLayers = false, selectionPoint = null;
   function refreshBaseDetails() {
     function setVisible(layer, show) {
       if (show && !map.hasLayer(layer)) layer.addTo(map);
@@ -127,13 +134,14 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
     }
     const close = map.getZoom() >= 9;
     const showingAtlas = Boolean(currentAtlas);
-    setVisible(footprints, !close && !showingAtlas);
+    setVisible(footprints, surveying && !showingAtlas);
     for (const layer of localImagery) setVisible(layer, close && !showingAtlas && worldBase === 'image' && map.getBounds().intersects(pilotBounds.pad(0.5)));
     const bounds = map.getBounds();
     for (const entry of regionalDetails) {
       const visible = close && !showingAtlas && bounds.intersects(entry.bounds);
       setVisible(entry.image, visible && worldBase === 'image');
       setVisible(entry.relief, visible && worldBase === 'relief');
+      setVisible(entry.slope, visible && worldBase === 'slope');
     }
   }
   map.on('moveend', refreshBaseDetails);
@@ -350,6 +358,7 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
   let waterSites = [], waterMarkers = [], probe = null;
   const userPins = { A: null, B: null };
   let control = null;
+  let onBaseChange;
   let clickHandler = null;
   let picking = false;
   let lastT = (k) => k;
@@ -411,6 +420,49 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
     if (Object.keys(MAP_KEYS).some((key) => layers[key] === layer)) renderLegends();
     if (Object.keys(profileGroups).some((key) => layers[key] === layer)) profileListener?.(visibleProfiles());
   });
+  map.on('baselayerchange', ({ layer }) => {
+    const key = Object.keys(worldLayers).find((name) => worldLayers[name] === layer);
+    if (key && key !== worldBase) onBaseChange?.(key);
+  });
+
+  function buildLayerControl() {
+    control?.remove();
+    const t = lastT;
+    const worldNames = Object.fromEntries(Object.entries(worldLayers).map(([key, layer]) => [t(`world.base.${key}`), layer]));
+    const local = {
+      [t('layer.official')]: layers.official,
+      [t('layer.landingCandidates')]: layers.landingCandidates,
+      [t('layer.shelterCandidates')]: layers.shelterCandidates,
+      [t('layer.water')]: layers.water, [t('layer.cost')]: layers.cost, [t('layer.slope')]: layers.slope,
+      ...(!data.geologyUnavailable ? { [t('layer.geology')]: layers.geology } : {}),
+      ...(layers.crism ? { [t('layer.crism')]: layers.crism } : {}),
+      [t('layer.rover')]: layers.rover,
+    };
+    if (!showLocalLayers) for (const layer of Object.values(local)) layer.remove();
+    control = L.control.layers(worldNames, showLocalLayers ? local : {}, { collapsed: false }).addTo(map);
+    const menu = control.getContainer();
+    menu.classList.add('mars-layer-menu');
+    const list = menu.querySelector('.leaflet-control-layers-list');
+    list.id = 'mars-map-layers';
+    const toggle = L.DomUtil.create('button', 'map-layer-button');
+    menu.prepend(toggle);
+    toggle.type = 'button';
+    toggle.textContent = t('survey.mapLayers');
+    toggle.setAttribute('aria-controls', list.id);
+    function show(open) {
+      list.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+    }
+    toggle.addEventListener('click', () => show(list.hidden));
+    menu.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !list.hidden) {
+        e.stopPropagation();
+        show(false);
+        toggle.focus();
+      }
+    });
+    show(false);
+  }
 
   // Robustness: if Mars Trek tiles keep failing, say so; the local HiRISE backup image stays visible underneath.
   const notice = L.control({ position: 'bottomright' });
@@ -446,16 +498,7 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
       setPopup(markers.issole, () => issolePopup(t, ws), { className: 'issole-popup', maxWidth: 340, minWidth: 240 });
       tip(markers.issole, targetTip);
       markers.issole.getElement()?.setAttribute('aria-label', t(targetTip));
-      if (control) control.remove();
-      // Only what helps the crew decide; the A → B and emergency routes appear by themselves when used.
-      control = L.control.layers(
-        {},
-        { [t('layer.official')]: layers.official, [t('layer.landingCandidates')]: layers.landingCandidates,
-          [t('layer.shelterCandidates')]: layers.shelterCandidates, [t('layer.water')]: layers.water, [t('layer.cost')]: layers.cost, [t('layer.slope')]: layers.slope,
-          ...(!data.geologyUnavailable ? { [t('layer.geology')]: layers.geology } : {}),
-          ...(layers.crism ? { [t('layer.crism')]: layers.crism } : {}), [t('layer.rover')]: layers.rover },
-        { collapsed: true },
-      ).addTo(map);
+      buildLayerControl();
     },
     showOfficial(resM) {
       layers.official.clearLayers();
@@ -507,6 +550,31 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
       setProfileRoutes('water', shapes);
     },
     onClick(fn) { clickHandler = fn; },
+    onBaseChange(fn) { onBaseChange = fn; },
+    setSurveySites(sites, onChoose, t) {
+      footprints.clearLayers();
+      for (const { key, center, bounds } of sites) {
+        L.rectangle(bounds, { color: '#f9d379', fillOpacity: 0.12, weight: 1, interactive: false }).addTo(footprints);
+        const name = t(`place.${key}`);
+        const icon = L.divIcon({ className: 'g-flat-site-symbol', iconSize: [20, 20], iconAnchor: [10, 10] });
+        L.marker([center.lat, center.lon], { icon, title: name, alt: name, bubblingMouseEvents: false })
+          .on('click', () => onChoose(key)).bindTooltip(name, { direction: 'top' }).addTo(footprints);
+      }
+    },
+    setSurveyMode(active, local, point) {
+      if (showLocalLayers !== local) {
+        showLocalLayers = local;
+        buildLayerControl();
+      }
+      if (surveying === active && selectionPoint === point) return;
+      surveying = active;
+      selectionPoint = point;
+      areaMarker.clearLayers();
+      if (active && point) L.circleMarker([point.lat, point.lon], {
+        color: '#fff1ca', radius: 8, weight: 2, fillOpacity: 0, interactive: false,
+      }).addTo(areaMarker);
+      refreshBaseDetails();
+    },
     setPickCursor(on) { picking = on; container.style.cursor = on ? 'crosshair' : ''; crosshair.hidden = !on; },
     /** Test hook: point the Trek base layers to another URL (used to simulate an outage). */
     setTrekUrlForTest(url) { Object.values(base).forEach((l) => l.setUrl(url)); },
@@ -680,13 +748,10 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
       setProfileRoutes('emergency', shapes);
       renderLegends();
     },
-    showPilotCoverage() {
-      fitPilotBounds({ animate: false });
-      if (!data.geologyUnavailable) layers.geology.addTo(map);
-    },
     fitPilot() { map.invalidateSize(); fitPilotBounds({ animate: false }); showPilotPhotos(); },
     fitWorld() { map.invalidateSize(); fitWorld(); showPilotPhotos(); },
     focusPoint({ lat, lon }) { map.setView([lat, lon], Math.max(5, Math.min(14, map.getZoom())), { animate: false }); },
+    focusArea({ lat, lon }) { map.invalidateSize(); map.setView([lat, lon], 12, { animate: false }); },
     fitRegion(bounds) { map.invalidateSize(); map.fitBounds(bounds, { padding: [20, 20], animate: false }); },
     fitRoute(coords) {
       if (coords?.length >= 2) map.fitBounds(coords.map(([lon, lat]) => [lat, lon]), {

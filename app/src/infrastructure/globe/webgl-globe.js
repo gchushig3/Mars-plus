@@ -29,6 +29,24 @@ export function projectSurfacePoint(point, camera, width, height) {
   return { x, y };
 }
 
+/** Intersect the display ray with the near side of Mars and rotate to geographic coordinates. */
+export function surfacePointAt(x, y, camera, width, height) {
+  const side = Math.min(width, height);
+  if (!(side > 0)) return null;
+  const sx = (2 * x - width) * PERSPECTIVE / side;
+  const sy = (height - 2 * y) * PERSPECTIVE / side;
+  const norm = Math.hypot(sx, sy, 1);
+  const hit = 1 - (camera.distance * Math.hypot(sx, sy) / norm) ** 2;
+  if (hit <= 0) return null;
+  const depth = (camera.distance / norm - Math.sqrt(hit)) / norm;
+  const a = depth * sx, b = depth * sy, c = camera.distance - depth;
+  const lat = camera.lat * RAD;
+  const north = Math.sin(lat) * c + Math.cos(lat) * b;
+  const forward = Math.cos(lat) * c - Math.sin(lat) * b;
+  return { lat: Math.asin(Math.max(-1, Math.min(1, north))) / RAD,
+    lon: wrapLongitude(camera.lon + Math.atan2(a, forward) / RAD) };
+}
+
 const rgbBytes = (hex) => hex.slice(1).match(/../g).map((v) => parseInt(v, 16));
 const shaderColor = (hex) => `vec3(${rgbBytes(hex).map((v) => (v / 255).toFixed(5))})`;
 const elevationColors = ELEVATION_STOPS.slice(1).map(([km, hex]) => {
@@ -163,7 +181,7 @@ function createRenderer(gl, canvas) {
         elevationUploaded = true;
       }
     } else {
-      const filter = key === 'geology' ? gl.NEAREST : gl.LINEAR;
+      const filter = ['geology', 'slope'].includes(key) ? gl.NEAREST : gl.LINEAR;
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
       if (key === 'geology') gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, data.width, data.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data.pixels);
@@ -227,6 +245,7 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
   const frameListeners = new Set();
   const moveListeners = new Set();
   const zoomListeners = new Set();
+  const selectionListeners = new Set();
   let renderer, frame, flight, activeLayer = 'viking', layerRequest = 0, paused = false;
 
   const requestDraw = () => { if (!paused && frame === undefined) frame = requestAnimationFrame(update); };
@@ -263,7 +282,7 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
       for (let i = 0; i < indices.length; i++) pixels.set(palette[indices[i]], i * 4);
       d = { width: meta.geology.width, height: meta.geology.height, indices, pixels };
     } else {
-      d = await loadImage(assetBase + meta.viking.fast);
+      d = await loadImage(key === 'slope' ? 'data/world/slope.png' : assetBase + meta.viking.fast);
     }
     data.set(key, d);
     return d;
@@ -309,18 +328,21 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
   }
 
   // --- interaction (pointer, wheel, keyboard) ---
+  let tap = null;
   const span = () => { const [a, b] = pointers.values(); return Math.hypot(a.x - b.x, a.y - b.y); };
   canvas.addEventListener('pointerdown', (e) => {
     if (!renderer || e.button !== 0 || pointers.size === 2) return;
     flight = undefined;
+    tap = pointers.size === 0 ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     canvas.classList.add('dragging');
-    moveListeners.forEach((fn) => fn());
   });
   canvas.addEventListener('pointermove', (e) => {
     const prev = pointers.get(e.pointerId);
     if (!prev) return;
+    if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= 5) return;
+    tap = null;
     const before = pointers.size === 2 ? span() : 0;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) { const s = span(); if (before > 2 && s > 2) zoom(before / s); }
@@ -330,7 +352,18 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
     }
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    canvas.addEventListener(type, (e) => { pointers.delete(e.pointerId); canvas.classList.toggle('dragging', pointers.size > 0); });
+    canvas.addEventListener(type, (e) => {
+      if (tap?.id === e.pointerId) {
+        if (type === 'pointerup' && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= 5) {
+          const rect = canvas.getBoundingClientRect();
+          const point = surfacePointAt(e.clientX - rect.left, e.clientY - rect.top, camera, rect.width, rect.height);
+          if (point) selectionListeners.forEach((fn) => fn(point));
+        }
+        tap = null;
+      }
+      pointers.delete(e.pointerId);
+      canvas.classList.toggle('dragging', pointers.size > 0);
+    });
   }
   canvas.addEventListener('wheel', (e) => {
     if (!renderer) return;
@@ -342,6 +375,7 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
     if (!renderer) return;
     const actions = {
       ArrowLeft: () => rotate(8, 0), ArrowRight: () => rotate(-8, 0), ArrowUp: () => rotate(0, 8), ArrowDown: () => rotate(0, -8),
+      Enter: () => selectionListeners.forEach((fn) => fn({ lat: camera.lat, lon: camera.lon })),
       '+': () => zoom(0.72), '=': () => zoom(0.72), '-': () => zoom(1.39), Home: () => flyTo(OVERVIEW),
     };
     if (!Object.hasOwn(actions, e.key)) return;
@@ -384,6 +418,7 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
     /** Flat colour raster (dust). Row 0 is north, the same layout as the geology grid. */
     showRaster(pixels, width, height) {
       if (!renderer) return false;
+      ++layerRequest;
       renderer.showRaster(pixels, width, height);
       activeLayer = 'dust';
       requestDraw();
@@ -395,6 +430,7 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
     onFrame(fn) { frameListeners.add(fn); },
     onUserMove(fn) { moveListeners.add(fn); },
     onZoom(fn) { zoomListeners.add(fn); },
+    onSelect(fn) { selectionListeners.add(fn); },
     project(point) { return projectSurfacePoint(point, camera, canvas.clientWidth, canvas.clientHeight); },
     pause() { paused = true; if (frame !== undefined) { cancelAnimationFrame(frame); frame = undefined; } },
     resume() { paused = false; requestDraw(); },

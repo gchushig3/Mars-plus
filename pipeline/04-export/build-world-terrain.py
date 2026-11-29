@@ -39,6 +39,25 @@ centers = [0, 0.22, 0.30, 0.48, 0.73, 1]
 colors = [[29, 49, 76], [39, 120, 131], [107, 148, 129], [175, 138, 88], [214, 162, 108], [255, 233, 204]]
 rgb = np.dstack([np.interp(scale, centers, np.array(colors)[:, i]) for i in range(3)])
 Image.fromarray(rgb.astype('uint8')).save(out / 'relief.jpg', quality=88, optimize=True)
+
+# Slope from native MOLA samples, with the longitude seam wrapped and zonal spacing by latitude.
+# Save the steepest valid native cell in each 3×3 block for the display overview.
+native = dem.astype('float32')
+native[dem == -32768] = np.nan
+degrees = 1 / 16
+spacing = 3396190 * np.deg2rad(degrees)
+latitude = 90 - (np.arange(rows) + 0.5) * degrees
+east = (np.roll(native, -1, axis=1) - np.roll(native, 1, axis=1)) / (2 * spacing * np.cos(np.deg2rad(latitude[:, None])))
+north = (native[:-2] - native[2:]) / (2 * spacing)
+slope = np.full_like(native, np.nan)
+slope[1:-1] = np.rad2deg(np.arctan(np.hypot(east[1:-1], north)))
+slope[~np.isfinite(native) | (np.abs(latitude[:, None]) > 88)] = np.nan
+steepest = np.where(np.isfinite(slope), slope, -1).reshape(960, 3, 1920, 3).max(axis=(1, 3))
+bands = np.digitize(steepest, [0, 5, 10, 20]).astype('uint8')
+slope_image = Image.fromarray(bands, mode='P')
+slope_image.putpalette([41, 45, 52, 121, 213, 161, 239, 200, 100, 242, 150, 84, 177, 73, 65])
+slope_image.save(out / 'slope.png', optimize=True)
+
 globe = app / 'assets/globe'
 geo = json.loads((globe / 'globe.json').read_text(encoding='utf-8'))['geology']
 units = np.frombuffer(gzip.decompress((globe / geo['file']).read_bytes()), dtype='uint8').reshape(geo['height'], geo['width'])
