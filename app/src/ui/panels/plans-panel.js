@@ -25,7 +25,7 @@ export function createPlansPanel(el, { i18n, data, actions }) {
       i18n, catalog: data.dust, threshold: params.dust.alertTau880,
       onSelect: (sol) => actions.setOption({ dustSol: sol }),
     });
-    const days = [...new Set(data.radiation.series.map(([utc]) => utc.split(' ')[0]))];
+    const days = [...new Set((data.radiation?.series ?? []).map(([utc]) => utc.split(' ')[0]))];
     const dateFormat = new Intl.DateTimeFormat(i18n.lang, { dateStyle: 'medium', timeZone: 'UTC' });
     ctl.solar = h('select', { onchange: (e) => actions.setOption({ radiationDay: e.target.value || null }) },
       h('option', { value: '' }, t('plans.radBackground')),
@@ -55,6 +55,7 @@ export function createPlansPanel(el, { i18n, data, actions }) {
       h('div', { class: 'note' }, t('plans.grid')), grid,
       h('div', { class: 'legend' },
         h('span', {}, h('i', { class: 'sw', style: 'background:var(--ok)' }), t('plans.viable')),
+        h('span', {}, h('i', { class: 'sw', style: 'background:var(--warn)' }), t('explain.unknown')),
         ...[1, 2, 3, 4, 5].map((n) => h('span', {}, h('i', { class: 'sw', style: `background:var(--f${n})` }), `${n} ${filterName(i18n, n)}`))),
     );
     // Sensitivity of the result to the sand assumption
@@ -97,16 +98,20 @@ export function createPlansPanel(el, { i18n, data, actions }) {
       ctl.note.textContent = dustText(i18n, state.dustInfo, data.params);
       const solar = state.solarInfo;
       const rate = Number.isFinite(solar?.peakUGyH) ? solar.peakUGyH.toLocaleString(i18n.lang, { maximumFractionDigits: 2 }) : '';
-      ctl.radNote.textContent = t(solar?.event ? 'plans.radActive' : rate ? 'plans.radOutside' : 'plans.radReference', { rate });
+      const radUnavailable = !Number.isFinite(data.radiation?.backgroundUGyH) ||
+        data.radiation.backgroundUGyH < 0 || state.planOptions.radiationDataMissing;
+      ctl.radNote.textContent = t(solar?.event ? 'plans.radActive' : radUnavailable ? 'reason.noRadiationData' : rate ? 'plans.radOutside' : 'plans.radReference', { rate });
       ctl.wayBack.hidden = !(state.planOptions.dustStormAlert || state.planOptions.solarEventAlert);
     }
     updateSensitivity(state);
     if (!evaluation) return;
     const rec = evaluation.recommended;
+    const insufficient = !rec && evaluation.closest?.status === 'insufficient';
     clear(verdict);
-    verdict.className = `verdict ${rec ? 'ok' : 'bad'}`;
-    const head = explanation.find((s) => s.code === 'recommended' || s.code === 'postpone');
-    verdict.append(h('strong', {}, rec ? t('explain.go') : t('explain.noGo')), h('span', {}, head ? statementText(i18n, head) : ''));
+    verdict.className = `verdict ${rec ? 'ok' : insufficient ? 'warn' : 'bad'}`;
+    const head = explanation.find((s) => ['recommended', 'postpone', 'insufficient'].includes(s.code));
+    verdict.append(h('strong', {}, rec ? t('explain.go') : insufficient ? t('explain.unknown') : t('explain.noGo')),
+      h('span', {}, head ? statementText(i18n, head) : ''));
     clear(explainList);
     for (const st of explanation) if (st !== head) explainList.append(h('li', {}, statementText(i18n, st)));
 
@@ -118,8 +123,11 @@ export function createPlansPanel(el, { i18n, data, actions }) {
       for (const hr of hours) {
         const r = evaluation.results.find((x) => x.planId === p.id && x.departure === hr);
         const isBest = rec && rec.planId === p.id && rec.departure === hr;
-        const label = r.status === 'viable' ? `${fmtHour(hr)} · ${Math.round(r.totalMin)} min` : `${fmtHour(hr)} · ${filterName(i18n, r.filter)}: ${reasonText(i18n, r.reason)}`;
-        row.append(h('td', { class: `${r.status === 'viable' ? 'viable' : `f${r.filter}`}${isBest ? ' best' : ''}`, title: label, 'aria-label': label }, r.status === 'viable' ? '✓' : String(r.filter)));
+        const label = r.status === 'viable' ? `${fmtHour(hr)} · ${Math.round(r.totalMin)} min`
+          : `${fmtHour(hr)} · ${r.status === 'insufficient' ? t('explain.unknown') : filterName(i18n, r.filter)} · ${reasonText(i18n, r.reason)}`;
+        const style = r.status === 'rejected' ? `f${r.filter}` : r.status;
+        const cell = r.status === 'viable' ? '✓' : r.status === 'insufficient' ? '—' : String(r.filter);
+        row.append(h('td', { class: `${style}${isBest ? ' best' : ''}`, title: label, 'aria-label': label }, cell));
       }
       grid.append(row);
     }

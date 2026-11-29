@@ -5,6 +5,8 @@ import { evaluatePlans, defaultPlanOptions } from '../app/src/domain/plans/evalu
 import { explainEvaluation } from '../app/src/domain/explain/explain.js';
 import { applyDustAlert } from '../app/src/domain/dust/dust.js';
 import { loadSiteFixture } from './fixtures.js';
+import { createMissionService } from '../app/src/application/use-cases.js';
+import { createRouteCore } from '../app/src/infrastructure/routing/route-core.js';
 
 async function run(overrides) {
   const f = await loadSiteFixture();
@@ -48,6 +50,43 @@ test('scenario 4 · storm day: measured Mastcam-Z τ ≥ 1.0 turns the alert on 
   const e = await runWithMeasuredDust({ limitMin: 210, weatherScenario: 'storm' });
   assertEqual(e.recommended, null);
   assertEqual(e.closest.reason.code, 'dustStorm');
+});
+
+test('data gaps: sol 313 remains unknown instead of opening the typical EVA', async () => {
+  const e = await runWithMeasuredDust({ dustSol: 313 });
+  assertEqual(e.recommended, null);
+  assertEqual(e.closest.status, 'insufficient');
+  assertEqual(e.closest.reason.code, 'noDustData');
+  assertEqual(explainEvaluation(e)[0].code, 'insufficient');
+});
+
+test('data gaps: a missing RAD rate or an unobserved MEDA hour cannot recommend a departure', async () => {
+  const f = await loadSiteFixture();
+  const options = { ...defaultPlanOptions(f.params), departureHours: [9] };
+  const missingRate = evaluatePlans({ ...f, radiation: {} }, options);
+  assertEqual(missingRate.recommended, null);
+  assertEqual(missingRate.closest.status, 'insufficient');
+  assertEqual(missingRate.closest.reason.code, 'noRadiationData');
+  const hours = [...f.weather.hours];
+  hours[10] = null;
+  const missingHour = evaluatePlans({ ...f, weather: { hours } }, options);
+  assertEqual(missingHour.recommended, null);
+  assertEqual(missingHour.closest.status, 'insufficient');
+  assertEqual(missingHour.closest.reason.code, 'noWeatherData');
+  assertEqual(missingHour.closest.reason.values.hour, 10);
+});
+
+test('data gaps: a truncated terrain grid leaves the planning view without a recommendation', async () => {
+  const f = await loadSiteFixture();
+  const service = createMissionService({
+    repository: { loadSite: async () => f, loadTerrainBinary: async () => f.terrainBin.slice(0, -1) },
+    solver: createRouteCore(),
+  });
+  await service.loadSite();
+  const { evaluation } = service.evaluate(defaultPlanOptions(f.params));
+  assertEqual(evaluation.recommended, null);
+  assertEqual(evaluation.closest.status, 'insufficient');
+  assertEqual(evaluation.closest.reason.code, 'noTerrainData');
 });
 
 test('scenario 4b · storm day with the alert switched off by the crew → Plan A at 10:00', async () => {

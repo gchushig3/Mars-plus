@@ -76,8 +76,10 @@ export function createContingencyPanel(el, { i18n, actions, data }) {
     const { t } = i18n;
     const e = state.emergency;
     const active = [e.alerts.dust && t('emergency.dustShort'), e.alerts.sep && t('emergency.sepShort')].filter(Boolean);
+    const unknown = state.planOptions.dustDataMissing || state.planOptions.radiationDataMissing;
     alerts.className = active.length ? 'callout warn' : 'note';
-    alerts.textContent = active.length ? t('emergency.fromPlan', { alerts: active.join(' + ') }) : t('emergency.noAlert');
+    alerts.textContent = active.length ? t('emergency.fromPlan', { alerts: active.join(' + ') })
+      : t(unknown ? 'emergency.alertUnknown' : 'emergency.noAlert');
     custom.disabled = !state.userRoute?.coords || state.userRoute.coords.length < 2;
     for (const option of waterOptions) {
       const { id, kind } = waterChoices.get(option.value);
@@ -107,13 +109,18 @@ export function createContingencyPanel(el, { i18n, actions, data }) {
     }
     else if (r?.choice) {
       const c = r.choice;
-      result.append(
-        h('p', { class: 'emergency-big' }, t(e.show ? 'emergency.returnNow' : 'emergency.previewReturn',
-          { min: fmt(c.timeMin), m: fmt(c.distanceM), dose: fmt(c.doseUGy, 1) })),
-        h('p', {}, t(c.policy === 'dust' ? 'emergency.whyDust' : e.alerts.sep ? 'emergency.whyFast' : 'emergency.whyNormal',
-          { rate: fmt(c.rateUGyH, 1), dunes: fmt(c.largeDuneM) })),
-      );
-      if (r.alt && c.vsFast) result.append(h('p', {}, t('emergency.vsFast', { min: fmt(Math.max(0, c.vsFast.extraMin), 1), dose: fmt(Math.max(0, c.vsFast.extraDoseUGy), 1), dunes: fmt(c.vsFast.extraDuneM) })));
+      if (c.doseUGy === null) {
+        result.append(h('p', { class: 'emergency-big' },
+          t('emergency.returnNoDose', { min: fmt(c.timeMin), m: fmt(c.distanceM) })));
+      } else {
+        result.append(
+          h('p', { class: 'emergency-big' }, t(e.show ? 'emergency.returnNow' : 'emergency.previewReturn',
+            { min: fmt(c.timeMin), m: fmt(c.distanceM), dose: fmt(c.doseUGy, 1) })),
+          h('p', {}, t(c.policy === 'dust' ? 'emergency.whyDust' : e.alerts.sep ? 'emergency.whyFast' : 'emergency.whyNormal',
+            { rate: fmt(c.rateUGyH, 1), dunes: fmt(c.largeDuneM) })),
+        );
+        if (r.alt && c.vsFast) result.append(h('p', {}, t('emergency.vsFast', { min: fmt(Math.max(0, c.vsFast.extraMin), 1), dose: fmt(Math.max(0, c.vsFast.extraDoseUGy), 1), dunes: fmt(c.vsFast.extraDuneM) })));
+      }
     }
     if (r?.comparison) result.append(renderComparison(t, r.comparison, prepared.limit));
     const far = e.farthest;
@@ -148,7 +155,7 @@ export function createContingencyPanel(el, { i18n, actions, data }) {
       h('p', { class: 'astro-line' }, t('emergency.astroHeading', { deg: fmt(e.result.heading ?? 0) })),
       h('p', { class: 'astro-big' }, `${fmt(c.timeMin)} min · ${fmt(c.distanceM)} m`),
       h('p', { class: 'astro-line' }, `${returnName} → ${t('emergency.astroHome')}`),
-      h('p', { class: 'astro-line' }, t('emergency.astroDose', { dose: fmt(c.doseUGy, 1) })),
+      h('p', { class: 'astro-line' }, c.doseUGy === null ? t('reason.noRadiationData') : t('emergency.astroDose', { dose: fmt(c.doseUGy, 1) })),
       close));
     if (wasHidden) close.focus();
   }

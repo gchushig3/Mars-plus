@@ -80,6 +80,10 @@ powershell -ExecutionPolicy Bypass -File tools\dev-server.ps1
 node tests/run.mjs
 ```
 
+The Jezero site manifest records the schema and model versions, byte sizes and SHA-256 fingerprints. The test suite verifies every listed file. The app verifies the loaded site data and terrain binary before evaluating an EVA. Use HTTPS or localhost for browser verification. To refresh the manifest of an existing export, run `./pipeline/04-export/export-web-data.ps1 -ManifestOnly`. Regenerate the web data when the model parameters change.
+
+The planner shows **Insufficient data** when a required observation or terrain grid cannot be used. For example, selecting sol 313 does not produce a departure recommendation because the Mastcam-Z series has no measurement for that sol.
+
 ## Deploy
 
 `app/` is a static site with no build step:

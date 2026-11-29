@@ -1,6 +1,7 @@
 {
+    "schemaVersion":  1,
     "site":  "jezero-issole",
-    "generated":  "2026-11-15T04:30:09",
+    "generated":  "2026-11-29T14:55:38Z",
     "paramsVersion":  "2.0.0",
     "files":  [
                   {
@@ -13,6 +14,24 @@
                       "file":  "overlays.json",
                       "bytes":  1225,
                       "sha256":  "3b18e2fc66eb3b9a1e90d70ee9b72f4b1fbbe06cb24b9d334ecc4e3b889b08f5",
+                      "source":  "Derived by MARS+ pipeline"
+                  },
+                  {
+                      "file":  "overlays/base-ortho-2m.png",
+                      "bytes":  287004,
+                      "sha256":  "973d72cd6b369381f7661d320f05f6c49f84268f55cd852a8be8b6f1d683aff0",
+                      "source":  "HiRISE orthomosaic (NASA/JPL/University of Arizona; USGS Mars 2020 TRN)"
+                  },
+                  {
+                      "file":  "overlays/cost-2m.png",
+                      "bytes":  235158,
+                      "sha256":  "fe0902b29e40c329fa4169b4e78e033a9309197e2b08d99b87eff8d5a09221d0",
+                      "source":  "Derived by MARS+ pipeline"
+                  },
+                  {
+                      "file":  "overlays/slope-2m.png",
+                      "bytes":  46067,
+                      "sha256":  "1b43e4738213f33f9c63cba8c9b10ed5e0cb64701454b5b9dd15de54388a956b",
                       "source":  "Derived by MARS+ pipeline"
                   },
                   {
@@ -29,8 +48,8 @@
                   },
                   {
                       "file":  "site.json",
-                      "bytes":  5654,
-                      "sha256":  "7da6eae896b552be8cc9ff8657c5e8abee8df83d810bd4d00302556c7fc3d6d4",
+                      "bytes":  12706,
+                      "sha256":  "01258c1ac67131a823e55c2f7bacb612349f1445173ad9383b12d15df9473fae",
                       "source":  "Derived by MARS+ pipeline"
                   },
                   {
@@ -56,24 +75,6 @@
                       "bytes":  3835,
                       "sha256":  "c69e25dc255437442854bf636971efb07ef1e3aef92ed4ea4adc62d9787a8806",
                       "source":  "MEDA, NASA PDS Atmospheres"
-                  },
-                  {
-                      "file":  "overlays/base-ortho-2m.png",
-                      "bytes":  287004,
-                      "sha256":  "973d72cd6b369381f7661d320f05f6c49f84268f55cd852a8be8b6f1d683aff0",
-                      "source":  "HiRISE orthomosaic (NASA/JPL/University of Arizona; USGS Mars 2020 TRN)"
-                  },
-                  {
-                      "file":  "overlays/cost-2m.png",
-                      "bytes":  235158,
-                      "sha256":  "fe0902b29e40c329fa4169b4e78e033a9309197e2b08d99b87eff8d5a09221d0",
-                      "source":  "Derived by MARS+ pipeline"
-                  },
-                  {
-                      "file":  "overlays/slope-2m.png",
-                      "bytes":  46067,
-                      "sha256":  "1b43e4738213f33f9c63cba8c9b10ed5e0cb64701454b5b9dd15de54388a956b",
-                      "source":  "Derived by MARS+ pipeline"
                   }
               ]
 }

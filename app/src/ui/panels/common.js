@@ -32,6 +32,10 @@ export function statementText(i18n, st) {
       return i18n.t('explain.departureWindow', { planId: v.planId, from: fmtHour(v.from), to: fmtHour(v.to) });
     case 'postpone':
       return i18n.t('explain.postpone', { planId: v.planId, departure: fmtHour(v.departure), filterName: filterName(i18n, v.filter), reason: reasonText(i18n, v.reason) });
+    case 'insufficient':
+      return i18n.t('explain.insufficient', { reason: reasonText(i18n, v.reason) });
+    case 'insufficientCount':
+      return i18n.t('explain.insufficientCount', { count: v.count });
     case 'filterCounts':
       return i18n.t('explain.filterCounts', { viable: v.viable, total: v.total, c1: v.counts[1] ?? 0, c2: v.counts[2] ?? 0, c3: v.counts[3] ?? 0, c4: v.counts[4] ?? 0, c5: v.counts[5] ?? 0 });
     default:

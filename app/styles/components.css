@@ -39,6 +39,7 @@ table.data th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .verdict { border-radius: var(--radius); padding: 10px 12px; margin: 8px 0; border: 1px solid var(--line); background: var(--surface); }
 .verdict.ok { border-color: var(--ok); }
 .verdict.bad { border-color: var(--bad); }
+.verdict.warn { border-color: var(--warn); }
 .verdict strong { display: block; font-size: 15px; margin-bottom: 2px; }
 .explain { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
 .explain li { margin: 3px 0; }
@@ -48,6 +49,7 @@ table.data th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .plan-grid th.row { text-align: left; white-space: nowrap; }
 .plan-grid td { text-align: center; border-radius: 4px; height: 22px; font-family: var(--font-mono); color: #14110f; cursor: default; }
 .plan-grid td.viable { background: var(--ok); }
+.plan-grid td.insufficient { background: var(--warn); }
 .plan-grid td.best { outline: 2px solid var(--route-user); outline-offset: 1px; }
 .plan-grid td.f1 { background: var(--f1); } .plan-grid td.f2 { background: var(--f2); } .plan-grid td.f3 { background: var(--f3); }
 .plan-grid td.f4 { background: var(--f4); } .plan-grid td.f5 { background: var(--f5); }
@@ -80,6 +82,7 @@ table.data th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .summary strong { font-size: 13px; letter-spacing: .06em; padding: 1px 8px; border-radius: 999px; color: #14110f; }
 .summary.ok strong { background: var(--ok); }
 .summary.bad strong { background: var(--bad); }
+.summary.warn strong { background: var(--warn); }
 .summary-heading span { flex: 1 1 130px; }
 .summary a { font-size: 12px; white-space: nowrap; }
 .summary-metrics, .mission-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px; margin: 0; }

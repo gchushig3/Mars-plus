@@ -12,14 +12,18 @@ export function renderWeatherChart(svg, weather, { band, minC, title }) {
   const YW = (w) => H - m.b - (w / 16) * (H - m.t - m.b);
   if (band) svg.append(s('rect', { x: X(band[0]), y: m.t, width: Math.max(1, X(Math.min(24, band[1])) - X(band[0])), height: H - m.t - m.b, fill: 'rgba(123,211,137,.14)', stroke: 'rgba(123,211,137,.6)' }));
   for (const r of weather.hours) {
-    const w = r.typical.windMs;
-    if (w != null) svg.append(s('rect', { x: X(r.h) + 2, y: YW(w), width: (W - m.l - m.r) / 24 - 4, height: H - m.b - YW(w), fill: '#4a3f3a' }));
+    const w = r?.typical?.windMs;
+    if (Number.isFinite(w) && w >= 0) svg.append(s('rect', { x: X(r.h) + 2, y: YW(w), width: (W - m.l - m.r) / 24 - 4, height: H - m.b - YW(w), fill: '#4a3f3a' }));
   }
   svg.append(s('line', { x1: m.l, x2: W - m.r, y1: YT(minC), y2: YT(minC), stroke: '#a2453e', 'stroke-dasharray': '3 4' }));
   const line = (key, color, dash) => {
     let pts = [];
     const flush = () => { if (pts.length > 1) svg.append(s('polyline', { fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-dasharray': dash, points: pts.join(' ') })); pts = []; };
-    for (const r of weather.hours) { const t = r[key].tempC; if (t == null) flush(); else pts.push(`${X(r.h + 0.5).toFixed(1)},${YT(t).toFixed(1)}`); }
+    for (const r of weather.hours) {
+      const temp = r?.[key]?.tempC;
+      if (!Number.isFinite(temp)) flush();
+      else pts.push(`${X(r.h + 0.5).toFixed(1)},${YT(temp).toFixed(1)}`);
+    }
     flush();
   };
   line('worst', '#c2a198', '4 3');

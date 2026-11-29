@@ -166,8 +166,9 @@ test('return margins use the walking time of each selected path and distinguish 
 
 test('science visits recompute terrain, work and alert filters for a detour and a dedicated EVA', async () => {
   const { f, site, core } = await setup();
+  const dust = await fetch('../app/data/dust/catalog.json').then((r) => r.json());
   const service = createMissionService({
-    repository: { loadSite: async () => ({ ...f, site }), loadTerrainBinary: async () => f.terrainBin },
+    repository: { loadSite: async () => ({ ...f, site, dust }), loadTerrainBinary: async () => f.terrainBin },
     solver: core,
   });
   await service.loadSite();

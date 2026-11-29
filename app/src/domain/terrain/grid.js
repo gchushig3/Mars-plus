@@ -9,10 +9,29 @@
  */
 
 const DEG = 180 / Math.PI;
+const BAND_NAMES = ['z', 'slope', 'rough', 'duneLarge', 'duneSmall', 'rock'];
 
 export class TerrainGrid {
   /** @param {TerrainMeta} meta @param {ArrayBuffer} buffer */
   constructor(meta, buffer) {
+    const n = meta.rows * meta.cols;
+    if (!Number.isSafeInteger(meta.rows) || meta.rows < 1 ||
+        !Number.isSafeInteger(meta.cols) || meta.cols < 1 ||
+        !Number.isSafeInteger(n) || buffer.byteLength !== n * 7 ||
+        !Number.isFinite(meta.resM) || meta.resM <= 0 ||
+        !Number.isFinite(meta.marsRadiusM) || meta.marsRadiusM <= 0 ||
+        !Number.isFinite(meta.originXM) || !Number.isFinite(meta.originYM) ||
+        !Number.isInteger(meta.nodata) || meta.nodata < 0 || meta.nodata > 65535 ||
+        !Array.isArray(meta.bands) || meta.bands.length !== BAND_NAMES.length) {
+      throw new Error('Invalid terrain grid layout or byte length');
+    }
+    for (const [i, name] of BAND_NAMES.entries()) {
+      const b = meta.bands.find((item) => item?.name === name);
+      if (!b || b.type !== (i === 0 ? 'uint16' : 'uint8') || b.offset !== (i > 0 ? (i + 1) * n : 0) ||
+          !Number.isFinite(b.add) || !Number.isFinite(b.scale) || b.scale <= 0) {
+        throw new Error(`Invalid terrain band: ${name}`);
+      }
+    }
     this.rows = meta.rows;
     this.cols = meta.cols;
     this.res = meta.resM;
@@ -29,7 +48,6 @@ export class TerrainGrid {
       if (!b) throw new Error(`terrain band missing: ${name}`);
       return b;
     };
-    const n = this.size;
 
     const zb = band('z');
     this.z = new Float32Array(n);
@@ -57,6 +75,7 @@ export class TerrainGrid {
 
   /** Cell index for a lon/lat, or -1 if it falls outside the usable grid (1-cell border excluded). */
   cellOf(lon, lat) {
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) return -1;
     const r = this.rowOfLat(lat), c = this.colOfLon(lon);
     if (r < 1 || c < 1 || r >= this.rows - 1 || c >= this.cols - 1) return -1;
     return r * this.cols + c;

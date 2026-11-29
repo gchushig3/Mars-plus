@@ -9,7 +9,7 @@ import { minutesOutside } from '../radiation/dose.js';
  * @typedef {{limitMin:number, reserveMin:number, airlockMin:number, paceFactor:number,
  *            weatherScenario:'typical'|'worst'|'storm', dustStormAlert:boolean, solarEventAlert:boolean,
  *            minGroundTempC:number, maxMeanWindMs:number, maxDoseUGy:number, departureHours:number[]}} PlanOptions
- * @typedef {{planId:string, departure:number, status:'viable'|'rejected', filter:number|null,
+ * @typedef {{planId:string, departure:number, status:'viable'|'rejected'|'insufficient', filter:number|null,
  *            reason:{code:string,values:object}|null, travelMin?:number, workMin?:number, totalMin?:number,
  *            outsideMin?:number, returnHour?:number, doseUGy?:number}} PlanResult
  */
@@ -39,7 +39,7 @@ export function evaluateCandidate(input, plan, departure, options) {
   const ctx = { ...input, plan, departure, options, travelMin: 0, workMin: 0, totalMin: 0, doseUGy: 0 };
   for (let i = 0; i < FILTER_CHAIN.length; i++) {
     const fail = FILTER_CHAIN[i](ctx);
-    if (fail) return finalize(ctx, 'rejected', i + 1, fail);
+    if (fail) return finalize(ctx, fail.status ?? 'rejected', i + 1, { code: fail.code, values: fail.values });
   }
   return finalize(ctx, 'viable', null, null);
 }
@@ -67,6 +67,7 @@ export function evaluatePlans(input, options) {
 
   const viable = results.filter((r) => r.status === 'viable')
     .sort((a, b) => value[b.planId] - value[a.planId] || a.totalMin - b.totalMin || a.departure - b.departure);
+  const insufficient = results.filter((r) => r.status === 'insufficient');
   let closest = null;
   if (!viable.length) {
     // Under an alert every candidate fails the same way; point to the plan that would work without the alerts.
@@ -74,7 +75,8 @@ export function evaluatePlans(input, options) {
       ? evaluatePlans(input, { ...options, dustStormAlert: false, solarEventAlert: false }).recommended : null;
     closest = withoutAlerts
       ? results.find((r) => r.planId === withoutAlerts.planId && r.departure === withoutAlerts.departure)
-      : [...results].sort((a, b) => b.filter - a.filter || value[b.planId] - value[a.planId] || a.departure - b.departure)[0];
+      : [...(insufficient.length ? insufficient : results)]
+        .sort((a, b) => b.filter - a.filter || value[b.planId] - value[a.planId] || a.departure - b.departure)[0];
   }
-  return { options, results, viable, recommended: viable[0] ?? null, closest };
+  return { options, results, viable, insufficient, recommended: viable[0] ?? null, closest };
 }

@@ -6,11 +6,15 @@ const GEO = [
   ['largeDunes', '#cc8e37'], ['smallDunes', '#e0a98b'], ['seitah', '#a2453e'], ['maaz', '#7d6d6d'], ['other', '#c2a198'],
 ];
 
-export function createGeologyPanel(el, { i18n }) {
+export function createGeologyPanel(el, { i18n, data }) {
   return {
     build() {
       const { t } = i18n;
       clear(el);
+      if (data.geologyUnavailable) {
+        el.append(h('h2', {}, t('geology.title')), h('p', { class: 'note' }, t('geology.unavailable')));
+        return;
+      }
       el.append(h('h2', {}, t('geology.title')), h('p', { class: 'lead' }, t('geology.lead')),
         h('div', { class: 'legend' }, ...GEO.map(([k, c]) => h('span', {}, h('i', { class: 'sw', style: `background:${c};opacity:.85` }), t(`geo.${k}`)))),
         h('p', { class: 'note', style: 'color:var(--text)' }, t('geology.target')));
@@ -35,7 +39,7 @@ export function createAssumptionsPanel(el, { i18n, data }) {
         html('assumptions.dust', { tau: p.dust.alertTau880 }),
         html('assumptions.radiation', { rad: p.radiation.source }),
         html('assumptions.stops', { slope: p.workspace.maxSlopeDeg, dune: p.workspace.maxLargeDuneFraction }),
-        html('assumptions.emergency', { rate: data.radiation.event[p.contingency.solarEventRate], slope: p.contingency.dust.maxSlopeDeg, pace: p.contingency.dust.lowVisibilityPaceFactor, max: p.contingency.maxMinutesFromHabitat }),
+        html('assumptions.emergency', { rate: data.radiation?.event?.[p.contingency.solarEventRate] ?? '—', slope: p.contingency.dust.maxSlopeDeg, pace: p.contingency.dust.lowVisibilityPaceFactor, max: p.contingency.maxMinutesFromHabitat }),
         t('assumptions.whole'),
       ];
       el.append(h('h2', {}, t('assumptions.title')), h('ul', { class: 'list' }, ...items.map((x) => h('li', { html: x }))));

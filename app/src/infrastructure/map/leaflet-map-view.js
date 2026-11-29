@@ -370,7 +370,8 @@ export function createLeafletMapView(container, { data, assetUrl }) {
       control = L.control.layers(
         {},
         { [t('layer.official')]: layers.official, [t('layer.water')]: layers.water, [t('layer.cost')]: layers.cost, [t('layer.slope')]: layers.slope,
-          [t('layer.geology')]: layers.geology, ...(layers.crism ? { [t('layer.crism')]: layers.crism } : {}), [t('layer.rover')]: layers.rover },
+          ...(!data.geologyUnavailable ? { [t('layer.geology')]: layers.geology } : {}),
+          ...(layers.crism ? { [t('layer.crism')]: layers.crism } : {}), [t('layer.rover')]: layers.rover },
         { collapsed: true },
       ).addTo(map);
     },
@@ -484,7 +485,7 @@ export function createLeafletMapView(container, { data, assetUrl }) {
     },
     showPilotCoverage() {
       fitPilotBounds({ animate: false });
-      layers.geology.addTo(map);
+      if (!data.geologyUnavailable) layers.geology.addTo(map);
     },
     fitPilot() { fitPilotBounds(); },
     invalidate() { map.invalidateSize(); },

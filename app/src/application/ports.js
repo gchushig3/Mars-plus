@@ -8,8 +8,9 @@
  * @property {object} routes      official routes (runs at 1/2/5 m) + rover path
  * @property {object} stops       observation and sampling stops
  * @property {object} geology     GeoJSON FeatureCollection (Stack et al. 2020)
- * @property {object} weather     hourly MEDA conditions per scenario
- * @property {object} radiation   RAD background, event and series
+ * @property {boolean} [geologyUnavailable] the vector layer could not be loaded
+ * @property {object|null} weather     hourly MEDA conditions per scenario
+ * @property {object|null} radiation   RAD background, event and series
  * @property {object} overlays    overlay files and bounds
  * @property {object} terrainMeta terrain-2m.json
  */

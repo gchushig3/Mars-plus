@@ -2,6 +2,7 @@
 // BOM-free JSON, the app copy of the parameters, and pipeline writers that no longer emit a BOM.
 import { test, assert, assertClose, assertEqual } from './harness.js';
 import { crismBounds } from '../app/src/infrastructure/map/leaflet-map-view.js';
+import { indexSiteManifest, verifySiteAsset } from '../app/src/infrastructure/data/static-site-repository.js';
 
 const JSON_ASSETS = [
   '../config/model-parameters.json',
@@ -62,6 +63,32 @@ test('params: the app copy matches config/model-parameters.json', async () => {
     fetch('../app/data/model-parameters.json').then((r) => r.json()),
   ]);
   assertEqual(JSON.stringify(config), JSON.stringify(app));
+});
+
+const SITE_BASE = '../app/data/sites/jezero-issole/';
+
+test('site package: configuration and all manifest entries match the published files', async () => {
+  const [manifest, params, config, terrain] = await Promise.all([
+    fetch(SITE_BASE + 'manifest.json').then((r) => r.json()),
+    fetch('../app/data/model-parameters.json').then((r) => r.json()),
+    fetch('../config/site.jezero-issole.json').then((r) => r.json()),
+    fetch(SITE_BASE + 'terrain-2m.json').then((r) => r.json()),
+  ]);
+  const files = indexSiteManifest(manifest, config.id, params.version);
+  assertEqual(terrain.paramsVersion, params.version);
+  for (const entry of files.values()) await verifySiteAsset(entry, await bytes(SITE_BASE + entry.file));
+  const published = await fetch(SITE_BASE + 'site.json').then((r) => r.json());
+  assertEqual(JSON.stringify(published), JSON.stringify(config));
+});
+
+test('site package: a same-size change is rejected by the checksum', async () => {
+  const manifest = await fetch(SITE_BASE + 'manifest.json').then((r) => r.json());
+  const entry = manifest.files.find((file) => file.file === 'site.json');
+  const changed = await bytes(SITE_BASE + entry.file);
+  changed[0] ^= 1;
+  let message;
+  try { await verifySiteAsset(entry, changed); } catch (error) { message = error.message; }
+  assertEqual(message, 'SHA-256 mismatch: site.json');
 });
 
 test('CRISM: the original transparent PNG matches its map projection metadata', async () => {

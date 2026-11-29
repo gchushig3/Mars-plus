@@ -26,10 +26,12 @@ export function shareOfSol(minutesOnSurface) {
 /** Peak RAD measurement and event classification for the selected historical UTC day. */
 export function radDay(radiation, day) {
   if (!day) return { day: null, peakUGyH: null, event: false };
-  const rates = radiation.series.filter(([utc, rate]) => utc.split(' ')[0] === day && Number.isFinite(rate));
+  const series = Array.isArray(radiation?.series) ? radiation.series : [];
+  const rates = series.filter((row) => typeof row?.[0] === 'string' && row[0].split(' ')[0] === day &&
+    Number.isFinite(row[1]) && row[1] >= 0);
   return {
     day,
     peakUGyH: rates.length ? Math.max(...rates.map(([, rate]) => rate)) : null,
-    event: rates.length > 0 && radiation.event.days.includes(day),
+    event: rates.length > 0 && Array.isArray(radiation?.event?.days) && radiation.event.days.includes(day),
   };
 }

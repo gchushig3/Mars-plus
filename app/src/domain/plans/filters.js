@@ -7,13 +7,18 @@ import { checkWeatherWindow } from '../weather/window.js';
 import { evaDoseUGy, minutesOutside } from '../radiation/dose.js';
 import { workspaceRejects } from '../terrain/workspace.js';
 
+const nonnegative = (value) => Number.isFinite(value) && value >= 0;
+const missing = (code, values = {}) => ({ status: 'insufficient', code, values });
+
 /** 1 · Terrain: every leg has a safe route. Adds travel minutes to ctx. */
 export function terrainFilter(ctx) {
   const { params, plan, legs, options } = ctx;
+  if (ctx.terrainAvailable === false) return missing('noTerrainData');
   let travel = 0;
   for (const id of legsOfPlan(params, plan)) {
     const leg = legs[id];
     if (!leg || !Number.isFinite(leg.timeMin)) return { code: 'noRoute', values: { leg: id } };
+    if (leg.timeMin < 0) return missing('noTerrainData');
     travel += leg.timeMin * options.paceFactor;
   }
   ctx.travelMin = travel;
@@ -27,7 +32,9 @@ export function scienceFilter(ctx) {
   for (const task of plan.tasks) {
     const stop = stops[stopOfTask(params, task)];
     if (!stop || !stop.ok || workspaceRejects(stop.criteria, params)) return { code: 'noWorkspace', values: { task } };
-    work += taskMinutes(params, task);
+    const taskTime = taskMinutes(params, task);
+    if (!nonnegative(taskTime)) return missing('invalidPlanTime');
+    work += taskTime;
   }
   ctx.workMin = work;
   return null;
@@ -36,7 +43,11 @@ export function scienceFilter(ctx) {
 /** 3 · Time: airlock + travel + work + reserve within the EVA limit. */
 export function timeFilter(ctx) {
   const o = ctx.options;
+  if (![ctx.travelMin, ctx.workMin, o.airlockMin, o.reserveMin, o.limitMin].every(nonnegative) ||
+      !Number.isFinite(o.paceFactor) || o.paceFactor <= 0 ||
+      !Number.isFinite(ctx.departure) || ctx.departure < 0 || ctx.departure >= 24) return missing('invalidPlanTime');
   ctx.totalMin = o.airlockMin + ctx.travelMin + ctx.workMin + o.reserveMin;
+  if (!Number.isFinite(ctx.totalMin)) return missing('invalidPlanTime');
   if (ctx.totalMin > o.limitMin) return { code: 'overLimit', values: { overMin: Math.ceil(ctx.totalMin - o.limitMin), limitMin: o.limitMin } };
   return null;
 }
@@ -51,6 +62,8 @@ export function weatherFilter(ctx) {
     const values = Number.isFinite(o.dustTau) ? { tau: o.dustTau, threshold: o.dustThreshold } : {};
     return { code: 'dustStorm', values };
   }
+  if (o.dustDataMissing) return missing('noDustData');
+  if (!Number.isFinite(o.minGroundTempC) || !nonnegative(o.maxMeanWindMs)) return missing('noWeatherLimits');
   return checkWeatherWindow(ctx.weather, o.weatherScenario, ctx.departure, ctx.totalMin, o);
 }
 
@@ -60,8 +73,11 @@ export function weatherFilter(ctx) {
 export function radiationFilter(ctx) {
   const o = ctx.options;
   if (o.solarEventAlert) return { code: 'solarEvent', values: {} };
+  const rate = ctx.radiation?.backgroundUGyH;
+  if (o.radiationDataMissing || !nonnegative(rate) || !nonnegative(o.maxDoseUGy)) return missing('noRadiationData');
   ctx.outsideMin = minutesOutside(ctx.travelMin, ctx.workMin);
-  ctx.doseUGy = evaDoseUGy(ctx.radiation.backgroundUGyH, ctx.outsideMin);
+  ctx.doseUGy = evaDoseUGy(rate, ctx.outsideMin);
+  if (!Number.isFinite(ctx.doseUGy)) return missing('noRadiationData');
   if (ctx.doseUGy > o.maxDoseUGy) return { code: 'doseOverLimit', values: { doseUGy: ctx.doseUGy, limitUGy: o.maxDoseUGy } };
   return null;
 }

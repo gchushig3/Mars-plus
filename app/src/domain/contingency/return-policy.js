@@ -38,7 +38,6 @@ export function dustReturnModel(base, seesHabitat) {
 /** Event dose rate used for a solar particle alert (µGy/h), from the published RAD event. */
 export function eventRateUGyH(params, radiation) {
   const key = params.contingency && params.contingency.solarEventRate;
-  const rate = radiation.event && radiation.event[key];
-  if (!Number.isFinite(rate)) throw new Error(`radiation.event.${key} missing`);
-  return rate;
+  const rate = radiation?.event?.[key];
+  return Number.isFinite(rate) && rate >= 0 ? rate : null;
 }

@@ -5,8 +5,8 @@
 
 /** Conditions at a local solar hour for a scenario: {tempC, windMs} (values may be null). */
 export function conditionsAt(weather, scenario, hour) {
-  const row = weather.hours[((hour % 24) + 24) % 24];
-  return row[scenario] ?? { tempC: null, windMs: null };
+  const row = weather?.hours?.[((hour % 24) + 24) % 24];
+  return row?.[scenario] ?? { tempC: null, windMs: null };
 }
 
 // An instant that lands on an hour boundary is the return (the crew is back inside),
@@ -24,7 +24,9 @@ export function checkWeatherWindow(weather, scenario, departureHour, totalMin, l
   for (let h = Math.floor(departureHour); h < end - HOUR_EDGE_H; h++) {
     const c = conditionsAt(weather, scenario, h);
     const hour = ((h % 24) + 24) % 24;
-    if (c.tempC == null || c.windMs == null) return { code: 'noWeatherData', values: { hour } };
+    if (!Number.isFinite(c.tempC) || !Number.isFinite(c.windMs) || c.windMs < 0) {
+      return { status: 'insufficient', code: 'noWeatherData', values: { hour } };
+    }
     if (c.tempC < limits.minGroundTempC) return { code: 'tooCold', values: { hour, tempC: c.tempC, minC: limits.minGroundTempC } };
     if (c.windMs > limits.maxMeanWindMs) return { code: 'tooWindy', values: { hour, windMs: c.windMs, maxMs: limits.maxMeanWindMs } };
   }

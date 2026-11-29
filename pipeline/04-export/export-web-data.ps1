@@ -1,11 +1,18 @@
 # Exports the site data consumed by app/ (see STACK_Y_ARQUITECTURA.md, section 4).
 # Inputs: data/ (raw + processed) and config/. Output: app/data/sites/jezero-issole/
 # AI-assisted (Claude; changes with Cursor, used by Henry). Reviewed by the MARS+ team.
+param([switch]$ManifestOnly)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\common\config.ps1')
 $cfg = Get-MarsConfig
 $repo = $cfg.Root; $mp = $cfg.Params; $site = $cfg.Site; $raw = $site.rawData
+. (Join-Path $PSScriptRoot 'site-manifest.ps1')
+$outDir = Join-Path $repo ("app\data\sites\" + $site.id)
+if ($ManifestOnly) {
+  Write-SiteManifest $outDir $site.id $mp.version
+  return
+}
 Add-Type -AssemblyName System.Drawing
 Use-CSharp '03-model\RouteEngine.cs' 'RouteEngine' @('System.Drawing')
 $inv = [Globalization.CultureInfo]::InvariantCulture
@@ -22,7 +29,6 @@ $inv = [Globalization.CultureInfo]::InvariantCulture
 [RouteEngine]::WorkspaceMaxLargeDune = [double]$mp.workspace.maxLargeDuneFraction
 $marsR = [double]$site.marsRadiusM
 
-$outDir = Join-Path $repo ("app\data\sites\" + $site.id)
 $ovDir = Join-Path $outDir 'overlays'
 New-Item -ItemType Directory -Force $ovDir | Out-Null
 
@@ -161,21 +167,4 @@ Copy-Item (Join-Path $repo 'config\model-parameters.json') (Join-Path $repo 'app
 Copy-Item (Join-Path $repo 'config\site.jezero-issole.json') (Join-Path $outDir 'site.json') -Force
 
 # --- manifest ---
-Write-Step 'Manifest'
-$sources = @{
-  'terrain-2m.bin' = 'HiRISE 1 m DTM (USGS Astrogeology, Mars 2020 TRN) + HiRISE 25 cm orthoimage + Stack et al. 2020'
-  'routes.json' = 'MARS+ route engine (pipeline/03-model/RouteEngine.cs); rover path: NASA MMGIS M20 waypoints'
-  'stops.json' = 'MARS+ workspace search around Robine/Malay rover positions (NASA MMGIS M20)'
-  'geology.geojson' = 'Stack et al. 2020 (CC BY 4.0)'; 'weather-issole.json' = 'MEDA, NASA PDS Atmospheres'
-  'radiation-oct2021.json' = 'MSL RAD, NASA PDS PPI'
-  'overlays/base-ortho-2m.png' = 'HiRISE orthomosaic (NASA/JPL/University of Arizona; USGS Mars 2020 TRN)'
-}
-$files = Get-ChildItem $outDir -Recurse -File | Where-Object { $_.Name -ne 'manifest.json' }
-$entries = foreach ($f in $files) {
-  $rel = $f.FullName.Substring($outDir.Length + 1).Replace('\', '/')
-  $src = if ($sources.ContainsKey($rel)) { $sources[$rel] } else { 'Derived by MARS+ pipeline' }
-  [ordered]@{ file = $rel; bytes = $f.Length; sha256 = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); source = $src }
-}
-Write-Utf8NoBom (Join-Path $outDir 'manifest.json') ([ordered]@{ site = $site.id; generated = (Get-Date).ToString('s'); paramsVersion = $mp.version; files = @($entries) } | ConvertTo-Json -Depth 4)
-$total = ($files | Measure-Object Length -Sum).Sum
-Write-Step ("Done: {0} files, {1:N2} MB in {2}" -f $files.Count, ($total / 1MB), $outDir)
+Write-SiteManifest $outDir $site.id $mp.version

@@ -72,7 +72,10 @@ export function createWorkerRouteSolver() {
   if (!worker) return mainThreadSolver();
   const bridge = createWorkerBridge(worker);
   return {
-    init: (meta, buffer, params) => bridge.call('init', { meta, buffer, params }, [buffer]),
+    async init(meta, buffer, params) {
+      const result = await bridge.call('init', { meta, buffer, params }, [buffer]);
+      if (!result?.ok) throw new Error(result?.message ?? 'Terrain initialization failed');
+    },
     route: (a, b) => bridge.call('route', { a, b }),
     legs: (legs, params) => bridge.call('legs', { legs, params }),
     validateTraverse: (coords) => bridge.call('validateTraverse', { coords }),

@@ -23,9 +23,10 @@ export function createMissionService({ repository, solver }) {
   let site = null;
   let solverReady = null;
   let returnReady = null;
+  let terrainAvailable = false;
   const detourCache = {};
 
-  const planInput = (legs) => ({ params: site.params, legs, stops: site.stops, weather: site.weather, radiation: site.radiation });
+  const planInput = (legs) => ({ params: site.params, legs, stops: site.stops, weather: site.weather, radiation: site.radiation, terrainAvailable });
 
   /** Walking legs used by the plans, with their end points (landing, observation stop, sampling stop). */
   function legDefinitions() {
@@ -36,10 +37,11 @@ export function createMissionService({ repository, solver }) {
   }
 
   return {
-    /** Loads everything the first screen needs; terrain for A→B routing is loaded in the background. */
+    /** Load the site and check that the terrain can initialize before evaluating an EVA. */
     async loadSite() {
       site = await repository.loadSite();
       solverReady = repository.loadTerrainBinary().then((buf) => solver.init(site.terrainMeta, buf, site.params));
+      terrainAvailable = await solverReady.then(() => true, () => false);
       return site;
     },
 
@@ -58,6 +60,7 @@ export function createMissionService({ repository, solver }) {
       const solarInfo = radDay(site.radiation, options.radiationDay);
       const evaluation = evaluatePlans(planInput(legs), {
         ...applied.options, solarEventAlert: solarInfo.event, solarRateUGyH: solarInfo.event ? solarInfo.peakUGyH : null,
+        radiationDataMissing: Boolean(solarInfo.day && (solarInfo.peakUGyH === null || !Array.isArray(site.radiation?.event?.days))),
       });
       return { evaluation, explanation: explainEvaluation(evaluation), dustInfo: applied.dustInfo, solarInfo };
     },
@@ -129,7 +132,7 @@ export function createMissionService({ repository, solver }) {
       return {
         paceFactor,
         lowVisibilityPaceFactor: dustPolicy(site.params).lowVisibilityPaceFactor,
-        backgroundUGyH: site.radiation.backgroundUGyH,
+        backgroundUGyH: site.radiation?.backgroundUGyH,
         eventUGyH: solarRateUGyH ?? eventRateUGyH(site.params, site.radiation),
       };
     },

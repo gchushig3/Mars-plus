@@ -12,6 +12,10 @@ export function createWeatherPanel(el, { i18n, data }) {
   function build() {
     const { t } = i18n;
     clear(el);
+    if (!data.weather?.hours?.length) {
+      el.append(h('h2', {}, t('weather.title')), h('p', { class: 'note' }, t('weather.unavailable')));
+      return;
+    }
     svg = s('svg', { class: 'chart', role: 'img' });
     el.append(h('h2', {}, t('weather.title')), h('p', { class: 'lead' }, t('weather.lead')), svg,
       h('div', { class: 'legend' },
@@ -22,6 +26,7 @@ export function createWeatherPanel(el, { i18n, data }) {
       h('p', { class: 'note' }, t('weather.note')));
   }
   function update(state) {
+    if (!svg) return;
     const rec = state.evaluation?.recommended;
     renderWeatherChart(svg, data.weather, { band: rec ? [rec.departure, rec.returnHour] : null, minC: state.planOptions.minGroundTempC, title: i18n.t('weather.title') });
   }
@@ -34,6 +39,10 @@ export function createRadiationPanel(el, { i18n, data }) {
   function build() {
     const { t } = i18n;
     clear(el);
+    if (!rad?.series?.length || !Number.isFinite(rad.backgroundUGyH) || rad.backgroundUGyH <= 0 || !Number.isFinite(rad.event?.maxUGyH)) {
+      el.append(h('h2', {}, t('radiation.title')), h('p', { class: 'note' }, t('reason.noRadiationData')));
+      return;
+    }
     svg = s('svg', { class: 'chart', role: 'img' });
     evaLine = h('p', { class: 'note', style: 'color:var(--text)' });
     el.append(h('h2', {}, t('radiation.title')), h('p', { class: 'lead' }, t('radiation.lead')), svg,
@@ -44,6 +53,7 @@ export function createRadiationPanel(el, { i18n, data }) {
     renderDoseChart(svg, rad, t('radiation.title'));
   }
   function update(state) {
+    if (!evaLine) return;
     const rec = state.evaluation?.recommended;
     evaLine.textContent = rec
       ? i18n.t('radiation.eva', { dose: fmt(rec.doseUGy, 0), outsideMin: fmt(rec.outsideMin, 0), share: fmt(shareOfSol(rec.outsideMin) * 100, 0) })

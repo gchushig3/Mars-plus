@@ -2,7 +2,7 @@
 // Sticky GO / NO-GO bar at the top of the side panel: the answer first, details below.
 import { h, clear } from '../../shared/dom.js';
 import { fmt, fmtHour } from '../../shared/format.js';
-import { planName } from './common.js';
+import { planName, reasonText } from './common.js';
 
 export function createSummaryBar(el, { i18n }) {
   return {
@@ -12,12 +12,14 @@ export function createSummaryBar(el, { i18n }) {
       const ev = state.evaluation;
       if (!ev) return;
       const rec = ev.recommended;
+      const insufficient = !rec && ev.closest?.status === 'insufficient';
       clear(el);
-      el.className = `summary ${rec ? 'ok' : 'bad'}`;
+      el.className = `summary ${rec ? 'ok' : insufficient ? 'warn' : 'bad'}`;
       el.append(
         h('div', { class: 'summary-heading' },
-          h('strong', {}, rec ? t('explain.go') : t('explain.noGo')),
-          h('span', {}, rec ? t('summary.plan', { planId: rec.planId, planName: planName(i18n, rec.planId) }) : t('summary.noGo')),
+          h('strong', {}, rec ? t('explain.go') : insufficient ? t('explain.unknown') : t('explain.noGo')),
+          h('span', {}, rec ? t('summary.plan', { planId: rec.planId, planName: planName(i18n, rec.planId) })
+            : insufficient ? reasonText(i18n, ev.closest.reason) : t('summary.noGo')),
           h('a', { href: '#panel-plans' }, t('summary.why'))));
       if (rec) {
         const metrics = [

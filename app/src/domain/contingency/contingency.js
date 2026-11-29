@@ -92,15 +92,18 @@ export function checkpoints(timeline, stepMin) {
  */
 export function chooseReturn(alerts, routes, k) {
   const policy = alerts.dust ? 'dust' : 'fast';
-  const rate = alerts.sep ? k.eventUGyH : k.backgroundUGyH;
+  const candidateRate = alerts.sep ? k.eventUGyH : k.backgroundUGyH;
+  const rate = Number.isFinite(candidateRate) && candidateRate >= 0 ? candidateRate : null;
   const r = routes[policy];
   if (!r) return { policy, noRoute: true };
   const minutes = (rp, pol) => rp.walkMin * k.paceFactor * (pol === 'dust' ? k.lowVisibilityPaceFactor : 1);
   const timeMin = minutes(r, policy);
-  const out = { policy, timeMin, distanceM: r.distanceM, largeDuneM: r.largeDuneM, coords: r.coords, rateUGyH: rate, doseUGy: (rate * timeMin) / 60 };
+  const out = { policy, timeMin, distanceM: r.distanceM, largeDuneM: r.largeDuneM, coords: r.coords,
+    rateUGyH: rate, doseUGy: rate === null ? null : (rate * timeMin) / 60 };
   if (policy === 'dust' && routes.fast) {
     const fastMin = minutes(routes.fast, 'dust'); // same visibility, so the difference is the route alone
-    out.vsFast = { extraMin: timeMin - fastMin, extraDoseUGy: (rate * (timeMin - fastMin)) / 60, extraDuneM: r.largeDuneM - routes.fast.largeDuneM };
+    out.vsFast = { extraMin: timeMin - fastMin, extraDoseUGy: rate === null ? null : (rate * (timeMin - fastMin)) / 60,
+      extraDuneM: r.largeDuneM - routes.fast.largeDuneM };
   }
   return out;
 }

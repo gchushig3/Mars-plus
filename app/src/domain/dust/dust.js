@@ -72,6 +72,7 @@ export function scenarioTauMilli(series, params, scenario) {
   for (let i = 0; i < series.sol.length; i++) {
     const sol = series.sol[i];
     const tau = series.tau880milli[i];
+    if (!Number.isFinite(tau) || tau < 0) continue;
     if (sol >= stormFrom && sol <= stormTo) storm.push(tau);
     else if (sol >= from && sol <= to) background.push(tau);
   }
@@ -85,7 +86,7 @@ export function selectDustTau(series, params, options) {
     const n = Number(sol);
     if (!Number.isInteger(n)) return { tau: null, basis: 'sol-invalid', sol: n };
     const rec = solRecord(series, n);
-    if (!rec) return { tau: null, basis: 'sol-missing', sol: n };
+    if (!rec || !Number.isFinite(rec.tauMilli) || rec.tauMilli < 0) return { tau: null, basis: 'sol-missing', sol: n };
     return { tau: rec.tauMilli / 1000, tauMilli: rec.tauMilli, basis: 'sol', sol: n, ls: rec.ls, n: rec.n };
   }
   const milli = scenarioTauMilli(series, params, options.weatherScenario);
@@ -112,14 +113,16 @@ export function dustAlert({ tau, threshold, override }) {
 }
 
 export function applyDustAlert(params, series, options) {
-  const picked = series ? selectDustTau(series, params, options) : { tau: null, basis: 'no-data' };
+  const picked = Array.isArray(series?.sol) && Array.isArray(series?.tau880milli)
+    ? selectDustTau(series, params, options) : { tau: null, basis: 'no-data' };
   const decision = dustAlert({
     tau: picked.tau,
     threshold: params.dust.alertTau880,
     override: options.dustAlertOverride ?? null,
   });
   return {
-    options: { ...options, dustStormAlert: decision.active, dustTau: decision.tau, dustThreshold: decision.threshold },
+    options: { ...options, dustStormAlert: decision.active, dustTau: decision.tau, dustThreshold: decision.threshold,
+      dustDataMissing: decision.override === null && (decision.tau === null || !Number.isFinite(decision.threshold)) },
     dustInfo: { ...picked, ...decision },
   };
 }
