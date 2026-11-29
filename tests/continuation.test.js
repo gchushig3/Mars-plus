@@ -1,5 +1,7 @@
 import { test, assert, assertClose, assertEqual } from './harness.js';
 import { createStaticSiteRepository, indexSiteManifest, verifySiteAsset } from '../app/src/infrastructure/data/static-site-repository.js';
+import { createOrbitalPlanner, readBlendStrip } from '../app/src/infrastructure/routing/orbital-route-planner.js';
+import { marsDistance, referenceArc, terrainWindow, topographicPath } from '../app/src/domain/routing/mars-route.js';
 import { createRouteCore } from '../app/src/infrastructure/routing/route-core.js';
 import { createMissionService } from '../app/src/application/use-cases.js';
 import { atlasValueAt, readAtlasSamples } from '../app/src/infrastructure/data/atlas-samples.js';
@@ -219,4 +221,66 @@ test('atlas: each official regional scene has valid assets, coordinates, and an 
     assert(center && Number.isFinite(center.elevationM) && center.unit);
     assertEqual(atlasValueAt(entry, values, { lat: north + 1, lon: east + 1 }), null);
   }
+});
+
+test('world: seam crossing takes the short arc and keeps continuous longitude', () => {
+  const a = { lat: 12, lon: 179.6 }, b = { lat: 12.1, lon: -179.5 };
+  const coords = referenceArc(a, b);
+  assert(coords.at(-1)[0] > 180);
+  assertClose(marsDistance(a, b), 52529, 0.03);
+  assert(coords.every(([lon], i) => i === 0 || Math.abs(lon - coords[i - 1][0]) < 1));
+  const far = referenceArc({ lat: 0, lon: 0 }, { lat: 0, lon: -180 });
+  assert(far.every(([lon, lat]) => Number.isFinite(lon) && Number.isFinite(lat)));
+});
+
+test('world: actual MOLA data produce a terrain route and a long-distance reference', async () => {
+  const params = await fetch(BASE + 'model-parameters.json').then((r) => r.json());
+  const planner = createOrbitalPlanner({}, params, BASE + 'world/');
+  const a = { lon: -90, lat: 5 }, b = { lon: -89.2, lat: 5.3 };
+  const route = await planner.plan(a, b);
+  assertEqual(route.sourceId, 'mola');
+  assertEqual(route.method, 'terrain');
+  assert(route.distanceM >= marsDistance(a, b) - 0.001);
+  assert(route.coords.every(([, , z]) => Number.isFinite(z)));
+  const reference = await planner.plan(a, { lon: 137.4, lat: -4.7 });
+  assertEqual(reference.method, 'reference');
+  assertEqual(reference.sourceId, 'mola');
+  assert(reference.coords.length > 500);
+});
+
+test('world: same-cell picks retain their actual distance without a terrain detour', async () => {
+  const params = await fetch(BASE + 'model-parameters.json').then((r) => r.json());
+  const grid = { west: -180, north: 90, width: 5760, height: 2880, dx: 1 / 16, dy: 1 / 16, wrap: true };
+  const a = { lon: -21.01, lat: -17.01 }, b = { lon: -21.02, lat: -17.02 };
+  const window = terrainWindow(grid, a, b);
+  const route = topographicPath(grid, window, new Float32Array(window.rows * window.cols).fill(-50), a, b, params);
+  assertEqual(route.method, 'sameCell');
+  assertEqual(route.coords[0][2], -50);
+  assertClose(route.distanceM, marsDistance(a, b), 1e-9);
+});
+
+test('world: USGS strip reads a bounded byte range and rejects a whole-file response', async () => {
+  const grid = { url: 'https://example.test/dem.tif', dataOffset: 854272, rowBytes: 213388 };
+  const values = await readBlendStrip(grid, 2, 5, 3, async (_url, { headers }) => {
+    assertEqual(headers.Range, 'bytes=1281058-1281063');
+    return new Response(new Int16Array([-600, -32768, 12000]), { status: 206 });
+  });
+  assertEqual(values[0], -600);
+  assertEqual(values[2], 12000);
+  let rejected = false;
+  try { await readBlendStrip(grid, 2, 5, 3, async () => new Response('', { status: 200 })); }
+  catch { rejected = true; }
+  assert(rejected);
+});
+
+test('world: saved orbital drafts round-trip coordinates outside both Jezero regions', async () => {
+  const { data, service } = await mission();
+  const draft = { shelter: { lon: 179.4, lat: 16 }, target: { lon: -179.75, lat: -3 }, landing: null, task: 'photo', targetId: null };
+  const saved = saveScenario(data, { draft, mode: 'free', orbitalRoute: { method: 'terrain' },
+    paceKey: 'normal', planOptions: service.evaluate(service.defaultPlanOptions()).evaluation.options,
+    pointA: null, pointB: null, officialRes: 2, emergency: { routeId: '', distanceM: 0, marginView: 'off' } });
+  const restored = readScenario(data, saved);
+  assertEqual(restored.draft.target.lon, -179.75);
+  assertEqual(restored.draft.shelter.lat, 16);
+  assertEqual(restored.freeCalculated, true);
 });

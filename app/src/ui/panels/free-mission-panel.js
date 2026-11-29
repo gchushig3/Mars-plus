@@ -3,9 +3,9 @@ import { clear, h } from '../../shared/dom.js';
 import { fmtLocalHour } from '../../shared/format.js';
 import { reasonText } from './common.js';
 
-export function createFreeMissionPanel(el, { i18n, data, actions, scienceTargets, geologyAt }) {
-  let modeButtons, editor, pointRows, targetSelect, task, detail, output, findOutput, calculate, find;
-  let previous;
+export function createFreeMissionPanel(el, { i18n, data, actions, regions, isDetailed, fitsAlternate, scienceTargets, geologyAt }) {
+  let modeButtons, editor, pointRows, targetSelect, task, detail, output, findOutput, calculate, find, coverage, advanced, base;
+  let previous, baseNote, baseKey;
   const positions = ['landing', 'shelter', 'target'];
   const format = (value, maximumFractionDigits = 0) => value.toLocaleString(i18n.lang, { maximumFractionDigits });
 
@@ -21,30 +21,69 @@ export function createFreeMissionPanel(el, { i18n, data, actions, scienceTargets
     task = h('select', { onchange: (e) => actions.setFreeTask(e.target.value) },
       h('option', { value: 'photo' }, t('free.photo')),
       h('option', { value: 'sample' }, t('free.sample')));
+    const views = [['world', t('world.all')], ['pilot', 'Jezero · ' + (MISSIONS[data.site.id] ?? data.site.name)],
+      ...Object.keys(regions).map((id) => [id, t(id === 'gale' ? 'atlas.gale' : 'atlas.arcadia')])];
+    const jump = h('select', { onchange: (e) => { actions.zoomRegion(e.target.value); e.target.selectedIndex = 0; } },
+      h('option', { value: '', disabled: true, selected: true }, t('world.chooseView')),
+      views.map(([id, name]) => h('option', { value: id }, name)));
+    base = h('select', { onchange: (e) => actions.setWorldBase(e.target.value) },
+      ['image', 'relief', 'geology'].map((key) => h('option', { value: key }, t(`world.base.${key}`))));
+    baseNote = h('p', { class: 'note world-base-note' });
+    baseKey = h('a', { href: 'https://pubs.usgs.gov/sim/3292/', target: '_blank', rel: 'noopener' }, t('world.geologyKey'));
     pointRows = Object.fromEntries(positions.map((kind) => {
-      const button = h('button', { class: 'btn', type: 'button', onclick: () => actions.pickFree(kind) }, t(`free.pick.${kind}`));
-      const value = h('span');
-      return [kind, { button, value, row: h('div', { class: 'free-point' }, button, value) }];
+      const button = h('button', { class: 'btn', type: 'button', onclick: () => actions.pickFree(kind) }, t('world.mark'));
+      const value = h('span', { class: 'free-point-value' });
+      const coordinate = (id) => h('input', { type: 'text', inputmode: 'decimal', required: true,
+        placeholder: id === 'lat' ? '18.4446' : '77.4509' });
+      const lat = coordinate('lat'), lon = coordinate('lon');
+      const error = h('p', { class: 'note', role: 'status' });
+      const coordinates = h('details', { class: 'free-coordinates' }, h('summary', {}, t('world.enterCoordinates')),
+        h('form', { onsubmit: (event) => {
+          event.preventDefault();
+          const parse = (input) => /^[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)$/.test(input.value.trim())
+            ? Number(input.value.trim().replace(',', '.')) : NaN;
+          const p = { lat: parse(lat), lon: parse(lon) };
+          if (!Number.isFinite(p.lat) || Math.abs(p.lat) > 90 || !Number.isFinite(p.lon) || Math.abs(p.lon) > 180) {
+            error.textContent = t('world.badCoordinates'); return;
+          }
+          error.textContent = '';
+          actions.setFreePoint(kind, p);
+          actions.focusPoint(p);
+          coordinates.open = false;
+        } },
+        h('div', { class: 'free-inputs' }, h('label', {}, t('world.latitude'), lat), h('label', {}, t('world.longitude'), lon)),
+        h('button', { class: 'btn', type: 'submit' }, t('world.applyPoint')), error));
+      const row = h('div', { class: 'free-point free-point-' + kind },
+        h('div', { class: 'free-point-main' }, h('strong', {}, t(`world.point.${kind}`)), value), button, coordinates);
+      return [kind, { button, value, row }];
     }));
     const siteSelect = h('select', { onchange: (e) => actions.selectMission(e.target.value, 'free') },
       Object.entries(MISSIONS).map(([id, name]) => h('option', { value: id, selected: data.site.id === id }, name)));
     detail = h('div', { class: 'free-science' });
-    calculate = h('button', { class: 'btn btn-primary', type: 'button', onclick: actions.runFree }, t('free.calculate'));
+    calculate = h('button', { class: 'btn btn-primary', type: 'button', onclick: actions.runFree }, t('world.calculate'));
     find = h('button', { class: 'btn', type: 'button', onclick: actions.findScience }, t('free.find'));
-    output = h('div', { role: 'status' });
+    output = h('div', { class: 'free-result', role: 'status', 'aria-live': 'polite' });
+    coverage = h('p', { class: 'note free-coverage' });
     findOutput = h('div', { role: 'status' });
-    editor = h('div', {},
-      h('p', { class: 'lead' }, t('free.lead')),
-      h('label', { class: 'field' }, t('free.coverage'), siteSelect),
-      h('p', { class: 'note' }, t('free.coverageNote')),
-      h('div', { class: 'free-points' }, positions.map((kind) => pointRows[kind].row)),
-      h('div', { class: 'btn-row' }, h('button', { class: 'btn', type: 'button',
-        onclick: () => actions.setFreePoint('shelter', data.site.points.landing) }, t('free.reference')),
-        h('button', { class: 'btn', type: 'button', onclick: actions.clearFree }, t('free.clear'))),
+    advanced = h('div', {}, pointRows.landing.row,
       h('label', { class: 'field' }, t('free.targetList'), targetSelect),
-      h('label', { class: 'field' }, t('free.activity'), task), detail,
-      h('div', { class: 'btn-row' }, calculate, find), output, findOutput);
-    el.append(h('h2', {}, t('free.title')), h('div', { class: 'seg', role: 'group', 'aria-label': t('free.title') }, modeButtons), editor);
+      h('label', { class: 'field' }, t('free.activity'), task), detail, find, findOutput,
+      h('p', { class: 'note' }, t('free.coverageNote')));
+    const planningOptions = h('details', { class: 'planner-options' },
+      h('summary', {}, t('world.localOptions')),
+      h('label', { class: 'field' }, t('free.coverage'), siteSelect), advanced);
+    editor = h('div', { class: 'free-editor' },
+      h('p', { class: 'lead' }, t('world.lead')),
+      h('div', { class: 'planner-view' },
+        h('label', {}, t('world.moveMap'), jump), h('label', {}, t('world.mapBase'), base)),
+      baseNote, h('div', { class: 'free-points' }, pointRows.shelter.row, pointRows.target.row),
+      coverage,
+      h('div', { class: 'free-actions' }, calculate,
+        h('button', { class: 'btn', type: 'button', onclick: actions.clearFree }, t('world.clear'))),
+      output,
+      h('button', { class: 'btn planner-demo', type: 'button', onclick: actions.loadDemo }, t('world.demo')),
+      planningOptions);
+    el.append(h('h2', {}, t('world.title')), h('div', { class: 'seg', role: 'group', 'aria-label': t('world.title') }, modeButtons), editor);
   }
 
   function renderDetail(draft) {
@@ -69,7 +108,23 @@ export function createFreeMissionPanel(el, { i18n, data, actions, scienceTargets
   function renderResult(state) {
     const { t } = i18n;
     clear(output);
-    const { freeRoute: route, freeStatus: status, freeEvaluation } = state;
+    const { freeRoute: route, orbitalRoute, freeStatus: status, freeEvaluation } = state;
+    if (orbitalRoute) {
+      const { method, distanceM, overviewM, sourceId, source } = orbitalRoute;
+      const label = method === 'terrain' ? 'world.terrainLine' : 'world.referenceLine';
+      const [x, y] = overviewM;
+      const pitch = sourceId === 'mola' || sourceId === 'blend'
+        ? t('world.gridEquator', { m: format(y) })
+        : t('world.gridRegional', { x: format(x, 1), y: format(y, 1) });
+      output.append(h('div', { class: 'planner-orbital-result' },
+        h('h3', {}, t(label)), h('strong', { class: 'planner-distance' },
+          distanceM >= 1000 ? format(distanceM / 1000, 2) + ' km' : format(distanceM, 1) + ' m'),
+        h('p', {}, t(`world.method.${method}`)),
+        h('p', { class: 'note' }, pitch + ' · ', h('a', { href: source, target: '_blank', rel: 'noopener' },
+          t(sourceId === 'mola' ? 'world.sourceMola' : sourceId === 'blend' ? 'world.sourceBlend' : 'world.sourceHiRISE'))),
+        h('button', { class: 'btn', type: 'button', onclick: actions.fitFreeResult }, t('world.viewRoute'))));
+      return;
+    }
     if (!route) {
       if (status !== 'idle') output.textContent = t(`free.status.${status}`);
       return;
@@ -87,7 +142,8 @@ export function createFreeMissionPanel(el, { i18n, data, actions, scienceTargets
         total: format(rec.totalMin), dose: format(rec.doseUGy) })
         : t(dataGap ? 'explain.unknown' : 'explain.noGo') + ' · ' + reasonText(i18n, ev.closest?.reason)),
       h('p', {}, result),
-      h('p', { class: 'note' }, t('free.workspace', { m: format(route.workspace.criteria.distanceToTargetM, 1) })));
+      h('p', { class: 'note' }, t('free.workspace', { m: format(route.workspace.criteria.distanceToTargetM, 1) })),
+      h('button', { class: 'btn', type: 'button', onclick: actions.fitFreeResult }, t('world.viewRoute')));
     if (route.transfer) output.append(h('p', { class: 'note' }, route.transfer.ok ?
       t('free.transfer', { m: format(route.transfer.stats.distanceM) }) : t('free.transferUnavailable')));
     const max = route.margins[route.plan.id];
@@ -125,18 +181,33 @@ export function createFreeMissionPanel(el, { i18n, data, actions, scienceTargets
       for (const kind of positions) {
         const { button, value } = pointRows[kind];
         const point = draft[kind];
-        button.setAttribute('aria-pressed', String(state.pick === 'free:' + kind));
-        value.textContent = point ? format(point.lat, 6) + '°, ' + format(point.lon, 6) + '° E' :
-          t(state.pick === 'free:' + kind ? 'free.pickHint' : 'free.empty');
+        const active = state.pick === 'free:' + kind || (!state.pick &&
+          ((!draft.shelter && kind === 'shelter') || (draft.shelter && !draft.target && kind === 'target')));
+        button.setAttribute('aria-pressed', String(Boolean(active)));
+        button.textContent = t(point ? 'world.change' : 'world.mark');
+        const location = (number, axis) => format(Math.abs(number), 6) + '° ' + t(`world.direction.${axis}${number < 0 ? 'Negative' : 'Positive'}`);
+        value.textContent = point ? location(point.lat, 'lat') + ' · ' + location(point.lon, 'lon') :
+          t(active ? 'world.tapMap' : 'free.empty');
       }
       targetSelect.value = draft.targetId ?? '';
       task.options[1].disabled = !scienceTargets.some(({ id, sampleDocumented }) => id === draft.targetId && sampleDocumented);
       task.value = draft.task;
       renderDetail(draft);
     }
-    calculate.disabled = state.routingReady !== true || !draft.shelter || !draft.target || state.freeStatus === 'running';
+    const hasPair = Boolean(draft.shelter && draft.target);
+    const local = hasPair && ((isDetailed(draft.shelter) && isDetailed(draft.target)) || fitsAlternate(draft.shelter, draft.target));
+    coverage.textContent = t(hasPair ? (local ? 'world.coverageEva' : 'world.coverageOrbital') : 'world.coverageWait');
+    advanced.hidden = Boolean(draft.shelter && !isDetailed(draft.shelter));
+    if (previous?.worldBase !== state.worldBase) {
+      base.value = state.worldBase;
+      baseNote.hidden = state.worldBase === 'image';
+      if (state.worldBase === 'relief') baseNote.replaceChildren(t('world.reliefKey'));
+      else baseNote.replaceChildren(baseKey);
+    }
+    calculate.disabled = !hasPair || state.freeStatus === 'running';
     find.disabled = state.routingReady !== true || !draft.shelter || state.freeSearch?.status === 'running';
-    if (previous?.freeEvaluation !== state.freeEvaluation || previous?.freeStatus !== state.freeStatus) renderResult(state);
+    if (previous?.freeEvaluation !== state.freeEvaluation || previous?.freeStatus !== state.freeStatus ||
+        previous?.orbitalRoute !== state.orbitalRoute) renderResult(state);
     if (previous?.freeSearch !== state.freeSearch) renderSearch(state.freeSearch);
     previous = state;
   }

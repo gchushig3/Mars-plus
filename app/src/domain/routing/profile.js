@@ -2,11 +2,13 @@
 // Elevation profile of a route: distance along it and height at each point, plus where it crosses
 // large dunes. Used by the profile drawer under the map, whose red point follows the map's.
 
+import { wrapMarsLongitude } from './mars-route.js';
+
 const MARS_R = 3396190;
 const DEG = Math.PI / 180;
 
 function segmentDistanceM([lon0, lat0], [lon1, lat1]) {
-  const dx = (lon1 - lon0) * DEG * MARS_R * Math.cos(((lat0 + lat1) / 2) * DEG);
+  const dx = wrapMarsLongitude(lon1 - lon0) * DEG * MARS_R * Math.cos(((lat0 + lat1) / 2) * DEG);
   const dy = (lat1 - lat0) * DEG * MARS_R;
   return Math.hypot(dx, dy);
 }
@@ -66,7 +68,7 @@ export function nearestIndex(coords, lon, lat) {
   const k = Math.cos(lat * DEG);
   let best = 0, bestD = Infinity;
   for (let i = 0; i < coords.length; i++) {
-    const dx = (coords[i][0] - lon) * k, dy = coords[i][1] - lat;
+    const dx = wrapMarsLongitude(coords[i][0] - lon) * k, dy = coords[i][1] - lat;
     const d = dx * dx + dy * dy;
     if (d < bestD) { bestD = d; best = i; }
   }

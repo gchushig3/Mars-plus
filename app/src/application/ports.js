@@ -18,6 +18,7 @@
 /**
  * @typedef {object} SiteRepository
  * @property {() => Promise<SiteData>} loadSite
+ * @property {() => Promise<object>} [loadTerrainMeta]
  * @property {() => Promise<ArrayBuffer>} loadTerrainBinary
  * @property {(path:string) => string} assetUrl
  */

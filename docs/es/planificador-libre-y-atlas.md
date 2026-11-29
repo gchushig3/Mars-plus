@@ -1,12 +1,25 @@
 # Planificador libre y atlas regional
 
-MARS+ abre en el globo. La cobertura de Jezero lleva al **modo libre**. Los recorridos a Issole y Rimplas siguen disponibles en **Ejemplos**. El atlas se puede abrir desde el encabezado y desde los destinos Gale y Arcadia del globo. El atlas y el planificador conservan la misma base de código y las capas, el cálculo y la interfaz mantienen sus responsabilidades.
+MARS+ abre en el globo. **Planificar recorrido** abre el mapa completo con opciones de imagen orbital, relieve y geología. Marca un punto de partida y un destino con dos clics o escribe las coordenadas. **Calcular recorrido** muestra la distancia, la fuente y la resolución de los datos. **Perfil de elevación** permite recorrer el perfil de la línea visible. Gale y Arcadia también tienen un atlas con imágenes ortorrectificadas, elevación, pendientes y unidades geológicas.
+
+## Datos que usa el cálculo
+
+| Cobertura | Fuente | Resultado |
+| --- | --- | --- |
+| Dos puntos en el mismo paquete detallado de Jezero | Capas locales en la cuadrícula de 2 m | Ida y vuelta, zona de trabajo y evaluación del escenario EVA. |
+| Gale o Arcadia, dentro del recorte con datos válidos | DEM estéreo HiRISE proyectado a una cuadrícula de vista general | Trazado topográfico con su perfil. |
+| Trayectos cortos donde se pueden leer los rangos del DEM | DEM global MOLA/HRSC del USGS, aproximadamente 200 m en el ecuador | Trazado topográfico con su perfil. |
+| Resto de Marte | MOLA MEGDR, 16 píxeles por grado, aproximadamente 3,7 km en el ecuador | Trazado regional cuando la ventana de cálculo es admisible. Para saltos largos, polos o puntos en una misma celda, referencia de distancia y perfil. |
+
+Las rutas topográficas usan la búsqueda A* existente en una ventana acotada del DEM, con un costo dependiente de la pendiente entre celdas. La elevación es la única variable de ese cálculo orbital. El arco de referencia sigue un círculo máximo. Las líneas cruzan la longitud 180° conservando la distancia corta. Solo Jezero usa el modelo de dunas, rocas, refugios, meteorología y radiación histórica para estudiar una EVA.
+
+El PDS publica MOLA en una cuadrícula de 5760 × 2880. El exportador [build-world-terrain.py](../../pipeline/04-export/build-world-terrain.py) reorganiza las longitudes y divide el DEM de elevación en 18 bloques sin pérdida, con un SHA-256 por bloque y por producto original. La vista de relieve es una imagen derivada de esa misma cuadrícula. El producto de 200 m se consulta por rangos de bytes sin descargar el GeoTIFF completo. Si tarda demasiado o no devuelve el rango, se usa el MOLA publicado con MARS+. [NASA PDS · MOLA MEGDR](https://pds-geosciences.wustl.edu/missions/mgs/megdr.html) · [USGS · MOLA/HRSC](https://astrogeology.usgs.gov/search/map/Mars/Topography/HRSC_MOLA_Blend/Mars_HRSC_MOLA_BlendShade_Global_200mp_v2) · [USGS · geología global](https://pubs.usgs.gov/sim/3292/)
 
 ## Planificación en Jezero
 
-1. Elige el sector con cobertura y marca el **refugio**. Octavia E. Butler Landing es una referencia histórica disponible mediante un botón. El origen del aterrizaje se puede indicar como un punto independiente.
+1. Marca el **punto de partida** de la caminata. Si los dos puntos están dentro de otro paquete detallado de Jezero, la aplicación cambia de paquete y conserva los puntos. El botón del ejemplo usa Octavia E. Butler Landing como referencia histórica. En las opciones avanzadas se puede marcar un aterrizaje distinto.
 2. Elige un objetivo documentado o marca un punto. La ficha muestra las unidades de lecho y superficie de la cartografía local cuando hay cobertura. La opción de muestreo se habilita para objetivos con muestras históricas documentadas en el catálogo del proyecto.
-3. Calcula **ida y vuelta**. El algoritmo busca un espacio de trabajo en los alrededores del objetivo. Las dos direcciones se calculan por separado con el modelo existente. El trayecto de acceso desde el aterrizaje se informa aparte. Se aplican la ventana meteorológica, la dosis histórica y la política elegida de margen de regreso.
+3. Pulsa **Calcular recorrido**. El algoritmo busca un espacio de trabajo en los alrededores del objetivo. Las dos direcciones se calculan por separado con el modelo existente. El trayecto de acceso desde el aterrizaje se informa aparte. Se aplican la ventana meteorológica, la dosis histórica y la política elegida de margen de regreso.
 4. **Comparar objetivos** calcula una visita fotográfica a cada punto documentado en el sector desde el mismo refugio. Presenta primero las alternativas que cumplen el escenario y muestra el motivo cuando quedan descartadas. El archivo de escenario guarda los puntos, el tipo de actividad y la selección de datos.
 5. En **Regreso de emergencia**, cambia la distancia recorrida para ver la ruta hacia el refugio elegido bajo las condiciones de polvo o partículas solares. La ida, la vuelta y el acceso terrestre disponible entran en el selector de perfil. Cada refugio usa su propio campo de retorno.
 

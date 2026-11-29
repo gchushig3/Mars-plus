@@ -237,9 +237,50 @@ table.data th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .comparison-scroll { overflow-x: auto; margin-top: 8px; }
 .comparison-scroll th, .comparison-scroll td { padding: 5px; }
 
-.free-point { display: grid; grid-template-columns: minmax(8rem, 1fr) 1fr; align-items: center; gap: 0.6rem; margin: 0.35rem 0; }
-.free-point span { font-size: 0.82rem; color: var(--muted); overflow-wrap: anywhere; }
-.free-points .btn { text-align: left; }
+#panel-free > .seg { margin: .6rem 0 .3rem; }
+.free-editor .lead { margin: .65rem 0 .95rem; }
+.planner-view, .free-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.planner-view label, .free-inputs label { display: grid; gap: .3rem; min-width: 0; color: var(--muted); }
+.planner-view select, .free-inputs input { width: 100%; min-width: 0; }
+.free-inputs input { padding: .45rem; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; }
+.free-points { display: grid; gap: .55rem; margin-top: 1rem; }
+.free-point { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .22rem .6rem; align-items: center;
+  padding: .65rem .7rem; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; }
+.free-point-main { display: grid; min-width: 0; }
+.free-point-value { font-size: .86rem; color: var(--muted); overflow-wrap: anywhere; }
+.free-point-shelter strong { color: #9ce4ae; }
+.free-point-target strong { color: #9cddf4; }
+.free-coordinates { grid-column: 1 / -1; }
+.free-coordinates summary, .planner-options summary { cursor: pointer; color: var(--accent); }
+.free-coordinates form { margin-top: .45rem; }
+.free-coordinates form > .btn { margin-top: .4rem; }
+.free-coordinates form > p:empty, .free-result:empty { display: none; }
+.free-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: stretch; }
+.free-actions .btn-primary { flex: 1; }
+.free-editor button:disabled { opacity: .54; cursor: not-allowed; }
+.free-coverage { margin: .65rem 0; min-height: 2.5em; }
+.free-result { margin-top: .75rem; }
+.planner-orbital-result { background: var(--panel2); border: 1px solid var(--line);
+  border-left: 3px solid #f9d379; border-radius: 8px; padding: .75rem .85rem; }
+.planner-orbital-result p { margin: .45rem 0; }
+.planner-distance { font-size: 1.6rem; font-variant-numeric: tabular-nums; display: block; }
+.planner-demo { margin-top: .85rem; }
+.planner-options { margin: .9rem 0 .3rem; }
+.planner-options > div { margin-top: .7rem; }
+.sidebar.planner-free:not(.planner-eva) > :is(#panel-plans, #panel-emergency, #panel-route, #panel-weather, #panel-radiation, #panel-gravity, #panel-geology) { display: none; }
+.planner-map-hint { position: absolute; z-index: 500; inset: 12px auto auto 50%; transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 120px); text-align: center; pointer-events: none;
+  padding: .45rem .8rem; border-radius: 8px; border: 1px solid var(--line);
+  background: #241c18ee; color: #fff2df; font-weight: 600; }
+.planner-map-calculate { display: none; }
+@media (max-width: 900px) {
+  .planner-map-calculate:not([hidden]) { display: block; position: absolute; z-index: 500;
+    top: 12px; left: 50%; transform: translateX(-50%); box-shadow: 0 2px 8px #0009; }
+}
+@media (max-width: 520px) {
+  .free-point button, .free-actions button { min-height: 40px; }
+  .planner-map-hint { font-size: 13px; }
+}
 .free-science:empty { display: none; }
 .free-science { margin: 0.6rem 0; padding: 0.65rem 0.75rem; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; }
 .sidebar.atlas-active > :not(#panel-atlas) { display: none; }

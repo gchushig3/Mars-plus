@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MARS+ · EVA planner for Mars</title>
-<meta name="description" content="MARS+ plans a Mars surface EVA from Octavia E. Butler Landing to the Issole outcrop in Jezero crater using NASA data: least-effort routes, time budget, weather and radiation.">
+<meta name="description" content="Explore Mars and calculate terrain routes using NASA and USGS data. Compare detailed EVA routes and return options in Jezero.">
 <!-- AI-assisted (Claude). Reviewed by the MARS+ team. -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="styles/globe.css">
 <link rel="preload" as="image" href="assets/globe/viking-mdim21-2048.jpg">
 <!-- Preload every ES module so the browser fetches them in parallel instead of a chain (checked by tests/ui.test.js) -->
-<link rel="modulepreload" href="src/main.js?v=20261115-globe">
+<link rel="modulepreload" href="src/main.js?v=20261129-world">
 <link rel="modulepreload" href="src/application/ports.js">
 <link rel="modulepreload" href="src/application/store.js">
   <link rel="modulepreload" href="src/application/scenarios.js">
@@ -32,6 +32,7 @@
 <link rel="modulepreload" href="src/domain/plans/tasks.js">
 <link rel="modulepreload" href="src/domain/radiation/dose.js">
 <link rel="modulepreload" href="src/domain/routing/astar.js">
+<link rel="modulepreload" href="src/domain/routing/mars-route.js">
 <link rel="modulepreload" href="src/domain/routing/min-heap.js">
 <link rel="modulepreload" href="src/domain/routing/route-stats.js">
 <link rel="modulepreload" href="src/domain/routing/route-highlights.js">
@@ -50,6 +51,7 @@
 <link rel="modulepreload" href="src/infrastructure/map/mars-trek-layers.js">
 <link rel="modulepreload" href="src/infrastructure/routing/route-core.js">
 <link rel="modulepreload" href="src/infrastructure/routing/worker-route-solver.js">
+<link rel="modulepreload" href="src/infrastructure/routing/orbital-route-planner.js">
 <link rel="modulepreload" href="src/shared/dom.js">
 <link rel="modulepreload" href="src/shared/format.js">
 <link rel="modulepreload" href="src/ui/i18n.js">
@@ -109,6 +111,6 @@
 <div class="welcome" id="welcome" hidden></div>
 <div class="loading" id="loading">Loading mission data…</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO" crossorigin="anonymous"></script>
-<script type="module" src="src/main.js?v=20261115-globe"></script>
+<script type="module" src="src/main.js?v=20261129-world"></script>
 </body>
 </html>

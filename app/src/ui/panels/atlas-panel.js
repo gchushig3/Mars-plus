@@ -47,7 +47,7 @@ export function createAtlasPanel(el, { i18n, actions, regions }) {
       h('div', { class: 'seg', role: 'group', 'aria-label': t('atlas.layer.label') }, bases),
       h('label', { class: 'field' }, h('input', { type: 'checkbox', id: 'atlas-geology-toggle', checked: state.atlasGeology, onchange: (e) => actions.setAtlasGeology(e.target.checked) }), t('atlas.geology')),
       legends, h('p', { role: 'status', class: 'note' }, probeText), h('p', { class: 'callout' }, t('atlas.context')), sources,
-      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => actions.showAtlas(null) }, t('atlas.back')));
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => actions.planInAtlas(key) }, t('world.planHere')));
     if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
   }
   return { build, update };

@@ -319,16 +319,16 @@ export function createMissionService({ repository, solver }) {
     },
 
     /** Elevation profile of the displayed geometry, with large dunes and gaps in terrain coverage. */
-    async routeProfile(coords) {
+    async routeProfile(coords, orbital = false) {
       if (coords.length < 2) return null;
       const sampled = coords.some(([, , z]) => !Number.isFinite(z));
-      if (sampled) {
+      if (sampled && !orbital) {
         await solverReady;
         const res = await solver.profileElevations(coords);
         if (!res.ok) throw new Error(`profileElevations: ${res.code}`);
         coords = res.coords;
       }
-      const p = profileOf(coords, classMask(coords, site.geology.features, 'largeDunes'));
+      const p = profileOf(coords, orbital ? [] : classMask(coords, site.geology.features, 'largeDunes'));
       if (p.totalM === 0 || !Number.isFinite(p.minZ)) return null;
       return {
         coords, ...p, sampled, partial: p.elev.some((z) => !Number.isFinite(z)),

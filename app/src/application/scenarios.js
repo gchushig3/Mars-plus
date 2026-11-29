@@ -26,7 +26,7 @@ export function saveScenario(data, state) {
       distanceM: e.distanceM, marginView: e.marginView },
     evidence: { dust: state.dustInfo, rad: state.solarInfo, combinedIllustration: Boolean(state.planOptions.dustStormAlert && state.planOptions.solarEventAlert) },
     explanation: state.mode === 'free' ? state.freeEvaluation?.explanation ?? [] : state.explanation,
-    ...(state.draft ? { mode: state.mode, draft: state.draft, freeCalculated: Boolean(state.freeRoute) } : {}),
+    ...(state.draft ? { mode: state.mode, draft: state.draft, freeCalculated: Boolean(state.freeRoute || state.orbitalRoute) } : {}),
   };
 }
 
@@ -49,7 +49,9 @@ export function readScenario(data, saved) {
       !['', 'custom', ...routeIds].includes(i.routeId) || !pointOK(i.pointA) || !pointOK(i.pointB) ||
       (i.routeId === 'custom' && !(i.pointA && i.pointB))) throw new Error('Invalid or incompatible MARS+ scenario');
   const d = saved.draft;
-  if (d && (!['free','example'].includes(saved.mode) || !pointOK(d.landing) || !pointOK(d.shelter) || !pointOK(d.target) ||
+  const worldPointOK = (p) => p === null || (Number.isFinite(p?.lon) && Math.abs(p.lon) <= 180 &&
+    Number.isFinite(p?.lat) && Math.abs(p.lat) <= 90);
+  if (d && (!['free','example'].includes(saved.mode) || !worldPointOK(d.landing) || !worldPointOK(d.shelter) || !worldPointOK(d.target) ||
       !['photo','sample'].includes(d.task) || !(d.targetId === null || typeof d.targetId === 'string'))) {
     throw new Error('Invalid mission draft');
   }

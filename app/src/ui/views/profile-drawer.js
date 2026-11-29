@@ -9,7 +9,7 @@ const W = 1000, H = 150;
 
 /**
  * @param {HTMLElement} wrap the element that holds the map; the drawer and its button are added to it
- * @param {{i18n:object, getProfile:(coords:number[][])=>Promise<object|null>, onProbe:(p:{lon:number,lat:number}|null)=>void, onToggle:(open:boolean)=>void}} deps
+ * @param {{i18n:object, getProfile:(coords:number[][], orbital?:boolean)=>Promise<object|null>, onProbe:(p:{lon:number,lat:number}|null)=>void, onToggle:(open:boolean)=>void}} deps
  */
 export function createProfileDrawer(wrap, { i18n, getProfile, onProbe, onToggle }) {
   let open = false, routes = [], preferredId = 'landing_sampling', active = null, profile = null, index = 0, request = 0, heightY;
@@ -101,13 +101,14 @@ export function createProfileDrawer(wrap, { i18n, getProfile, onProbe, onToggle 
     status.hidden = false;
     if (!route) return;
     let value;
-    try { value = await getProfile(route.coords); }
+    try { value = await getProfile(route.coords, route.orbital); }
     catch (err) { if (id === request) console.error(err); }
     if (id !== request) return;
     if (!value) { status.textContent = t('profile.unavailable'); return; }
     profile = value;
     draw();
     showChart(true);
+    key.hidden = Boolean(route.orbital);
     status.textContent = [profile.sampled && t('profile.dem'), profile.partial && t('profile.gaps')].filter(Boolean).join(' ');
     status.hidden = !status.textContent;
     setIndex(index);

@@ -99,6 +99,7 @@ export function createStaticSiteRepository(baseUrl, siteId) {
       return { params: { ...params, plans: enabledPlans }, site, routes, stops, packageVersion, geology: geology ?? { type: 'FeatureCollection', features: [] },
         geologyUnavailable: !geology, weather, radiation, overlays, terrainMeta, dust };
     },
+    loadTerrainMeta: () => readJson('terrain-2m.json'),
     loadTerrainBinary: () => readAsset('terrain-2m.bin'),
     assetUrl(path) { return `${siteUrl}${path}`; },
   };
