@@ -1,7 +1,5 @@
 // AI-assisted (Claude; changes with Cursor, used by Henry). Reviewed by the MARS+ team.
-// Validation of the obstacle model against ground truth: Perseverance actually drove along its traverse,
-// so terrain cells along it were passable. The share of those cells our model blocks is an upper bound
-// on false obstacles. (Waypoints are end-of-drive positions joined by straight lines: approximate track.)
+// Compare the mask with an approximate rover corridor, from straight chords between waypoints.
 
 import { workspaceLimits } from '../terrain/workspace.js';
 
@@ -19,11 +17,12 @@ export function checkTraverse(model, coords) {
   for (let i = 1; i < coords.length; i++) {
     const [lo1, la1] = coords[i - 1], [lo2, la2] = coords[i];
     const dx = (lo2 - lo1) * DEG * Math.cos(((la1 + la2) / 2) * DEG) * MARS_R, dy = (la2 - la1) * DEG * MARS_R;
-    const len = Math.hypot(dx, dy), n = Math.max(1, Math.ceil(len));
-    for (let k = 0; k <= n; k++) {
-      const c = grid.cellOf(lo1 + ((lo2 - lo1) * k) / n, la1 + ((la2 - la1) * k) / n);
-      if (c < 0) continue;
-      if (!cells.has(c)) { cells.add(c); lengthInsideM += len / n; }
+    const len = Math.hypot(dx, dy);
+    if (len === 0) continue;
+    for (const { cell, start, end } of grid.traceSegment(coords[i - 1], coords[i])) {
+      if (cell < 0) continue;
+      cells.add(cell);
+      lengthInsideM += len * (end - start);
     }
   }
   let blockedCells = 0, rockBlocked = 0, slopeBlocked = 0, largeDuneCells = 0;
@@ -38,6 +37,6 @@ export function checkTraverse(model, coords) {
   for (let i = 0; i < grid.size; i++) if (blocked[i]) areaBlocked++;
   return {
     cellsInside: cells.size, lengthInsideM, blockedCells, rockBlocked, slopeBlocked, largeDuneCells,
-    blockedShare: cells.size ? blockedCells / cells.size : 0, areaBlockedShare: areaBlocked / grid.size,
+    blockedShare: cells.size ? blockedCells / cells.size : null, areaBlockedShare: areaBlocked / grid.size,
   };
 }

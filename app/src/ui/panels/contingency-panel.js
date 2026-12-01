@@ -55,8 +55,9 @@ export function createContingencyPanel(el, { i18n, actions, data }) {
     if (!overlay.isConnected) document.body.append(overlay);
   }
 
-  const placeText = (t, p) => p.kind === 'task' ? t('emergency.atStop', { stop: t(`stop.${p.stop}`) })
-    : t('emergency.onLeg', { leg: p.legId === 'custom' ? routeName('custom') : t(`leg.${p.legId}`, { target: targetOf(data.site) }) });
+  const placeText = (t, p) => p.kind === 'task' ? t('emergency.atStop', { stop: p.stopName ?? t(`stop.${p.stop}`) })
+    : t('emergency.onLeg', { leg: p.legId?.startsWith('free-leg-') ? t('review.betweenStations')
+      : p.legId === 'custom' ? routeName('custom') : t(`leg.${p.legId}`, { target: targetOf(data.site) }) });
 
   function renderComparison(t, comparison, limit) {
     const value = (min) => {

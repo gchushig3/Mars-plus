@@ -2,10 +2,13 @@ import { MISSIONS } from '../../application/scenarios.js';
 import { clear, h } from '../../shared/dom.js';
 import { fmtLocalHour } from '../../shared/format.js';
 import { reasonText } from './common.js';
+import { surveyComparison, surveyEvidence } from './survey-coverage.js';
 
-export function createFreeMissionPanel(el, { i18n, data, actions, surveySites, isDetailed, fitsAlternate, scienceTargets, geologyAt }) {
+export function createFreeMissionPanel(el, { i18n, data, actions, surveySites, isDetailed, fitsAlternate, pointCoverage,
+  evaluateVariant, scienceTargets, geologyAt }) {
   let modeButtons, editor, pointRows, targetSelect, task, detail, output, findOutput, calculate, find, coverage, advanced;
   let previous, heading, survey, pending, confirm, areaName, baseNote, baseKey, surveyPlaces, science;
+  let stationOptions, stationChoices, variants;
   const positions = ['landing', 'shelter', 'target'];
   const format = (value, maximumFractionDigits = 0) => value.toLocaleString(i18n.lang, { maximumFractionDigits });
 
@@ -29,11 +32,12 @@ export function createFreeMissionPanel(el, { i18n, data, actions, surveySites, i
     confirm = h('button', { class: 'btn btn-primary', type: 'button', onclick: actions.confirmSurvey }, t('survey.confirm'));
     survey = h('div', { class: 'survey-map-panel' },
       h('p', { class: 'lead' }, t('survey.mapGuide')),
-      h('div', { class: 'survey-sites-list' }, surveyPlaces), pending, confirm);
+      h('div', { class: 'survey-sites-list' }, surveyPlaces), pending, confirm, surveyComparison(i18n, surveySites));
     areaName = h('strong', {});
     pointRows = Object.fromEntries(positions.map((kind) => {
       const button = h('button', { class: 'btn', type: 'button', onclick: () => actions.pickFree(kind) }, t('world.mark'));
       const value = h('span', { class: 'free-point-value' });
+      const evidence = h('span', { class: 'free-point-value' });
       const coordinate = (id) => h('input', { type: 'text', inputmode: 'decimal', required: true,
         placeholder: id === 'lat' ? '18.4446' : '77.4509' });
       const lat = coordinate('lat'), lon = coordinate('lon');
@@ -55,8 +59,8 @@ export function createFreeMissionPanel(el, { i18n, data, actions, surveySites, i
         h('div', { class: 'free-inputs' }, h('label', {}, t('world.latitude'), lat), h('label', {}, t('world.longitude'), lon)),
         h('button', { class: 'btn', type: 'submit' }, t('world.applyPoint')), error));
       const row = h('div', { class: 'free-point free-point-' + kind },
-        h('div', { class: 'free-point-main' }, h('strong', {}, t(`world.point.${kind}`)), value), button, coordinates);
-      return [kind, { button, value, row }];
+        h('div', { class: 'free-point-main' }, h('strong', {}, t(`world.point.${kind}`)), value, evidence), button, coordinates);
+      return [kind, { button, value, evidence, row }];
     }));
     const siteSelect = h('select', { onchange: (e) => actions.selectMission(e.target.value, 'free') },
       Object.entries(MISSIONS).map(([id, name]) => h('option', { value: id, selected: data.site.id === id }, name)));
@@ -64,6 +68,17 @@ export function createFreeMissionPanel(el, { i18n, data, actions, surveySites, i
     calculate = h('button', { class: 'btn btn-primary', type: 'button', onclick: actions.runFree }, t('world.calculate'));
     find = h('button', { class: 'btn', type: 'button', onclick: actions.findScience }, t('free.find'));
     output = h('div', { class: 'free-result', role: 'status', 'aria-live': 'polite' });
+    variants = h('section', { class: 'free-variants', hidden: true });
+    stationChoices = scienceTargets.map((target) => ({
+      target,
+      input: h('input', { type: 'checkbox', onchange: () => actions.toggleScienceStation(target.id) }),
+    }));
+    stationOptions = h('details', { class: 'planner-options' }, h('summary', {}, t('review.addStations')),
+      h('p', { class: 'note' }, t('review.stationHelp')),
+      h('div', { class: 'station-choices' }, stationChoices.map(({ target, input }) => h('label', {},
+        input, target.name, h('small', {}, target.localized?.[i18n.lang]?.evidence ?? (target.evidence ? t(target.evidence) : ''))))),
+      data.site.id === 'jezero-issole' ? h('button', { class: 'btn', type: 'button', onclick: () => actions.loadDemo(true) },
+        t('review.stationDemo')) : null);
     coverage = h('p', { class: 'note free-coverage' });
     findOutput = h('div', { role: 'status' });
     advanced = h('div', {}, pointRows.landing.row,
@@ -79,11 +94,12 @@ export function createFreeMissionPanel(el, { i18n, data, actions, surveySites, i
       h('p', { class: 'lead' }, t('survey.routeGuide')),
       science,
       h('div', { class: 'free-points' }, pointRows.shelter.row, pointRows.target.row),
+      stationOptions,
       coverage,
       h('div', { class: 'free-actions' }, calculate,
         h('button', { class: 'btn', type: 'button', onclick: actions.clearFree }, t('world.clear'))),
-      output,
-      h('button', { class: 'btn planner-demo', type: 'button', onclick: actions.loadDemo }, t('world.demo')),
+      variants, output,
+      h('button', { class: 'btn planner-demo', type: 'button', onclick: () => actions.loadDemo() }, t('world.demo')),
       planningOptions);
     heading = h('h2', {});
     el.append(heading, h('div', { class: 'seg', role: 'group', 'aria-label': t('world.title') }, modeButtons), baseNote, survey, editor);
@@ -113,7 +129,7 @@ export function createFreeMissionPanel(el, { i18n, data, actions, surveySites, i
     clear(output);
     const { freeRoute: route, orbitalRoute, freeStatus: status, freeEvaluation } = state;
     if (orbitalRoute) {
-      const { method, distanceM, overviewM, sourceId, source } = orbitalRoute;
+      const { method, distanceM, overviewM, sourceId, source, reasons } = orbitalRoute;
       const label = method === 'terrain' ? 'world.terrainLine' : 'world.referenceLine';
       const [x, y] = overviewM;
       const pitch = sourceId === 'mola' || sourceId === 'blend'
@@ -121,10 +137,12 @@ export function createFreeMissionPanel(el, { i18n, data, actions, surveySites, i
         : t('world.gridRegional', { x: format(x, 1), y: format(y, 1) });
       output.append(h('div', { class: 'planner-orbital-result' },
         h('h3', {}, t(label)), h('strong', { class: 'planner-distance' },
-          distanceM >= 1000 ? format(distanceM / 1000, 2) + ' km' : format(distanceM, 1) + ' m'),
+          distanceM >= 1000 ? format(distanceM / 1000, sourceId === 'mola' ? 0 : 2) + ' km' : format(distanceM) + ' m'),
         h('p', {}, t(`world.method.${method}`)),
         h('p', { class: 'note' }, pitch + ' · ', h('a', { href: source, target: '_blank', rel: 'noopener' },
           t(sourceId === 'mola' ? 'world.sourceMola' : sourceId === 'blend' ? 'world.sourceBlend' : 'world.sourceHiRISE'))),
+        reasons?.length ? h('ul', { class: 'note terrain-reasons' }, reasons.map((reason) =>
+          h('li', {}, t(`review.terrain.${reason}`)))) : null,
         h('button', { class: 'btn', type: 'button', onclick: actions.fitFreeResult }, t('world.viewRoute'))));
       return;
     }
@@ -136,26 +154,67 @@ export function createFreeMissionPanel(el, { i18n, data, actions, surveySites, i
     const rec = ev.recommended;
     const dataGap = ev.closest?.status === 'insufficient';
     const pace = state.planOptions.paceFactor;
+    const walkMin = route.out.timeMin + route.back.timeMin;
     const result = t('free.routeResult', {
       out: format(route.out.distanceM), back: format(route.back.distanceM),
-      walk: format((route.out.timeMin + route.back.timeMin) * pace, 1),
+      walk: format(walkMin * pace, 1),
     });
     output.append(h('p', { class: 'callout ' + (rec ? 'ok' : 'warn') },
       rec ? t('free.viable', { hour: fmtLocalHour(rec.departure), finish: fmtLocalHour(rec.returnHour),
         total: format(rec.totalMin), dose: format(rec.doseUGy) })
         : t(dataGap ? 'explain.unknown' : 'explain.noGo') + ' · ' + reasonText(i18n, ev.closest?.reason)),
       h('p', {}, result),
+      h('p', { class: 'note' }, t('review.paceRange', { fast: format(walkMin * data.params.pace.fast, 1),
+        slow: format(walkMin * data.params.pace.slow, 1) })),
       h('p', { class: 'note' }, t('free.workspace', { m: format(route.workspace.criteria.distanceToTargetM, 1) })),
       h('button', { class: 'btn', type: 'button', onclick: actions.fitFreeResult }, t('world.viewRoute')));
+    if (route.stations.length > 1) output.append(
+      h('h3', {}, t('review.stationList')),
+      h('ol', { class: 'station-list' }, route.stations.map(({ name, task, minutes }) =>
+        h('li', {}, h('strong', {}, name ?? t('review.selectedTarget')), ' · ',
+          t(task === 'sample' ? 'free.sample' : 'free.photo') + ' · ' + format(minutes) + ' min'))));
     if (route.transfer) output.append(h('p', { class: 'note' }, route.transfer.ok ?
       t('free.transfer', { m: format(route.transfer.stats.distanceM) }) : t('free.transferUnavailable')));
-    const max = route.margins[route.plan.id];
-    const factor = state.planOptions.paceFactor;
-    output.append(h('p', { class: 'note' }, t('free.returnMargin', {
-      fast: max.fast.worst ? format(max.fast.worst.timeMin * factor, 1) : '—',
-      dust: max.dust.worst ? format(max.dust.worst.timeMin * factor, 1) : '—',
-    })), h('a', { href: '#panel-emergency' }, t('free.returnLink')));
-    if (max.dust.unreachable || max.fast.unreachable) output.append(h('p', { class: 'note' }, t('free.returnCoverageNote')));
+    const cards = Object.entries(ev.returnScenarios).map(([policy, row]) =>
+      h('div', { class: 'return-review-item', 'data-status': row.status },
+        h('strong', {}, t(`review.policy.${policy}`)),
+        h('span', {}, t(`review.margin.${row.status}`, { minutes: format(Math.abs(row.marginMin ?? 0), 1) })),
+        row.timeMin !== null ? h('p', { class: 'note' }, t('review.returnWorst', { time: format(row.timeMin, 1),
+          distance: format(row.worst.distanceM) })) : null,
+        row.worst ? h('button', { class: 'btn', type: 'button', onclick: () => actions.showWorstReturn(policy, row.worst) },
+          t('review.worstButton')) : null));
+    output.append(h('section', { class: 'return-review' }, h('h3', {}, t('review.returnTitle')),
+      h('p', { class: 'note' }, t('review.returnLimit', { minutes: format(state.planOptions.returnLimitMin) })),
+      h('div', { class: 'return-review-grid' }, cards)));
+    output.append(h('p', { class: 'note' }, t('review.historical')), h('a', { href: '#panel-emergency' }, t('free.returnLink')));
+  }
+
+  function renderVariants(state) {
+    clear(variants);
+    variants.hidden = !state.freeVariants;
+    if (variants.hidden) return;
+    const { t } = i18n;
+    variants.append(h('h3', {}, t('review.variantsTitle')),
+      h('p', { class: 'note' }, t('review.variantsHelp')));
+    for (const { key, route } of state.freeVariants) {
+      const name = t(`review.variant.${key}`);
+      const row = h('div', { class: 'variant-row' });
+      if (route.code) {
+        row.append(h('strong', {}, name), h('p', { class: 'note' }, t(`free.status.${route.code}`)));
+      } else {
+        const ev = evaluateVariant(route, state.planOptions);
+        const result = ev.recommended ?? ev.closest;
+        const margin = ev.returnScenarios.dust;
+        row.append(h('button', { class: 'btn', type: 'button', 'aria-pressed': String(route === state.freeRoute),
+          onclick: () => actions.selectFreeVariant(key) }, name),
+        h('p', { class: 'note' }, route.stations.map(({ name }) => name ?? t('review.selectedTarget')).join(' → ')),
+        h('p', {}, ev.recommended ? t('review.variantViable', { min: format(result.totalMin) }) :
+          reasonText(i18n, result?.reason)),
+        h('p', { class: 'note' }, t('review.policy.dust') + ' · ' +
+          t(`review.margin.${margin.status}`, { minutes: format(Math.abs(margin.marginMin ?? 0), 1) })));
+      }
+      variants.append(row);
+    }
   }
 
   function renderSearch(search) {
@@ -188,7 +247,9 @@ export function createFreeMissionPanel(el, { i18n, data, actions, surveySites, i
       if (state.surveyArea) areaName.textContent = describe(state.surveyArea);
       else {
         confirm.disabled = !state.surveyChoice;
-        pending.textContent = state.surveyChoice ? describe(state.surveyChoice) + ' · ' + note(state.surveyChoice) : t('survey.none');
+        pending.replaceChildren(...(state.surveyChoice ? [h('strong', {}, describe(state.surveyChoice)),
+          h('p', {}, note(state.surveyChoice)), surveyEvidence(i18n, surveySites.find(({ key }) => key === state.surveyChoice.key))]
+          : [t('survey.none')]));
         surveyPlaces.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.site === state.surveyChoice?.key)));
       }
     }
@@ -202,8 +263,13 @@ export function createFreeMissionPanel(el, { i18n, data, actions, surveySites, i
     science.hidden = state.surveyArea.key !== 'jezero';
     const { draft } = state;
     if (previous?.draft !== draft || previous?.pick !== state.pick) {
+      const ids = draft.stationIds ?? [];
+      for (const { target, input } of stationChoices) {
+        input.checked = ids.includes(target.id);
+        input.disabled = target.id === draft.targetId || (ids.length >= 2 && !input.checked);
+      }
       for (const kind of positions) {
-        const { button, value } = pointRows[kind];
+        const { button, value, evidence } = pointRows[kind];
         const point = draft[kind];
         const active = state.pick === 'free:' + kind || (!state.pick &&
           ((!draft.shelter && kind === 'shelter') || (draft.shelter && !draft.target && kind === 'target')));
@@ -212,6 +278,8 @@ export function createFreeMissionPanel(el, { i18n, data, actions, surveySites, i
         const location = (number, axis) => format(Math.abs(number), 6) + '° ' + t(`world.direction.${axis}${number < 0 ? 'Negative' : 'Positive'}`);
         value.textContent = point ? location(point.lat, 'lat') + ' · ' + location(point.lon, 'lon') :
           t(active ? 'world.tapMap' : 'free.empty');
+        const site = point && pointCoverage(point);
+        evidence.textContent = point ? t(site ? 'review.pointSite' : 'review.pointOrbital', { site: site ? t(`place.${site}`) : '' }) : '';
       }
       targetSelect.value = draft.targetId ?? '';
       task.options[1].disabled = !scienceTargets.some(({ id, sampleDocumented }) => id === draft.targetId && sampleDocumented);
@@ -220,12 +288,15 @@ export function createFreeMissionPanel(el, { i18n, data, actions, surveySites, i
     }
     const hasPair = Boolean(draft.shelter && draft.target);
     const local = hasPair && ((isDetailed(draft.shelter) && isDetailed(draft.target)) || fitsAlternate(draft.shelter, draft.target));
+    stationOptions.hidden = state.surveyArea.key !== 'jezero' || scienceTargets.length < 2;
     coverage.textContent = t(hasPair ? (local ? 'world.coverageEva' : 'world.coverageOrbital') : 'world.coverageWait');
     advanced.hidden = Boolean(draft.shelter && !isDetailed(draft.shelter));
     calculate.disabled = !hasPair || state.freeStatus === 'running';
     find.disabled = state.routingReady !== true || !draft.shelter || state.freeSearch?.status === 'running';
     if (previous?.freeEvaluation !== state.freeEvaluation || previous?.freeStatus !== state.freeStatus ||
         previous?.orbitalRoute !== state.orbitalRoute) renderResult(state);
+    if (previous?.freeVariants !== state.freeVariants || previous?.freeRoute !== state.freeRoute ||
+        previous?.planOptions !== state.planOptions) renderVariants(state);
     if (previous?.freeSearch !== state.freeSearch) renderSearch(state.freeSearch);
     previous = state;
   }

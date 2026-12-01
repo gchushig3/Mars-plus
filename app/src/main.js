@@ -90,11 +90,22 @@ async function main() {
 
   const repository = createStaticSiteRepository('data/', SITE_ID);
   const service = createMissionService({ repository, solver: createWorkerRouteSolver() });
+  const makeSurveySite = (key, bounds, evidence = {}) => {
+    const [[south, west], [north, east]] = bounds;
+    return { key, bounds, center: { lat: (south + north) / 2, lon: (west + east) / 2 }, ...evidence };
+  };
+  const atlasSites = (regions) => Object.entries(regions).map(([key, { bounds, overviewM, catalog, credit }]) =>
+    makeSurveySite(key, bounds, { overviewM, catalog, credit }));
   let data;
   try {
     data = await service.loadSite();
   } catch (err) {
     console.error(err);
+    if (globeView) {
+      globeView.setSurveySites(atlasSites(await atlasReady), false);
+      document.getElementById('subtitle').textContent = i18n.t('app.globeSubtitle');
+      return;
+    }
     globeRoot.hidden = true;
     loading.hidden = false;
     loading.textContent = i18n.t('app.loadError');
@@ -109,13 +120,13 @@ async function main() {
   const otherId = Object.keys(MISSIONS).find((id) => id !== data.site.id);
   const otherBounds = await createStaticSiteRepository('data/', otherId).loadTerrainMeta().then(boundsOf).catch(() => null);
   const fitsAlternate = (a, b) => Boolean(otherBounds && inBounds(a, otherBounds) && inBounds(b, otherBounds));
-  const makeSurveySite = (key, bounds) => {
-    const [[south, west], [north, east]] = bounds;
-    return { key, bounds, center: { lat: (south + north) / 2, lon: (west + east) / 2 } };
-  };
-  const surveySites = [makeSurveySite('jezero', activeBounds),
-    ...Object.entries(regions).map(([key, { bounds }]) => makeSurveySite(key, bounds))];
+  const surveySites = [makeSurveySite('jezero', activeBounds, { overviewM: [2],
+    credit: 'USGS/NASA · Mars 2020 HiRISE',
+    catalog: 'https://www.jpl.nasa.gov/images/pia24167-jezeros-hazard-map/' }),
+    ...atlasSites(regions)];
   const surveySite = (key) => surveySites.find((s) => s.key === key);
+  const pointCoverage = (point) => surveySites.find(({ bounds }) => inBounds(point, bounds))?.key ??
+    (otherBounds && inBounds(point, otherBounds) ? 'jezero' : null);
   const knownArea = (key) => ({ key, point: surveySite(key).center });
   const areaForPoint = ({ lat, lon }) => {
     if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon)) return null;
@@ -151,7 +162,7 @@ async function main() {
     view: globeView && !firstRegion ? 'globe' : 'local',
     atlasRegion: firstRegion, atlasLayer: 'relief', atlasGeology: false, atlasProbe: null,
     mode: initialMode, draft: pendingRoute ?? saved?.draft ?? newMissionDraft(), freeRoute: null, orbitalRoute: null, freeEvaluation: null,
-    worldBase: 'image', surveyArea: initialArea, surveyChoice: null,
+    worldBase: 'image', surveyArea: initialArea, surveyChoice: null, freeVariants: null,
     freeStatus: 'idle', freeSearch: null, siteCandidates: null,
     officialRes: lastItinerary?.resolutionM ?? data.routes.primaryResM,
     pick: null, pointA: lastItinerary?.pointA ?? null, pointB: lastItinerary?.pointB ?? null,
@@ -191,7 +202,8 @@ async function main() {
     ++searchSeq;
     ++emergencySeq;
     store.set((s) => ({
-      draft: { ...s.draft, ...patch }, pick: null, freeRoute: null, orbitalRoute: null, freeEvaluation: null, freeSearch: null, freeStatus: 'idle',
+      draft: { ...s.draft, ...patch }, pick: null, freeRoute: null, orbitalRoute: null, freeEvaluation: null, freeVariants: null,
+      freeSearch: null, freeStatus: 'idle',
       emergency: { ...s.emergency, prepared: null, result: null, distanceM: 0, farthest: null },
     }));
   }
@@ -262,9 +274,24 @@ async function main() {
       if (!Number.isFinite(point.lat) || Math.abs(point.lat) > 90 || !Number.isFinite(point.lon)) return;
       point = { lat: point.lat, lon: Math.abs(point.lon) < 180 ? point.lon : wrapMarsLongitude(point.lon) };
       if (store.get().mode !== 'free') actions.setMode('free');
-      updateDraft(kind === 'target' ? { target: point, targetId: id, task: 'photo' } : { [kind]: point });
+      updateDraft(kind === 'target' ? { target: point, targetId: id, task: 'photo',
+        stationIds: (store.get().draft.stationIds ?? []).filter((stationId) => stationId !== id) } : { [kind]: point });
     },
     setFreeTask: (task) => updateDraft({ task }),
+    toggleScienceStation(id) {
+      const draft = store.get().draft;
+      const ids = draft.stationIds ?? [];
+      if (ids.includes(id)) updateDraft({ stationIds: ids.filter((selected) => selected !== id) });
+      else if (ids.length < 2 && draft.targetId !== id) updateDraft({ stationIds: [...ids, id] });
+    },
+    selectFreeVariant(key) {
+      const variant = store.get().freeVariants?.find((row) => row.key === key && !row.route.code);
+      if (!variant) return;
+      ++emergencySeq;
+      store.set((s) => ({ freeRoute: variant.route, freeEvaluation: service.evaluateFreeMission(variant.route, s.planOptions),
+        emergency: { ...s.emergency, prepared: null, result: null, distanceM: 0, farthest: null } }));
+      actions.fitFreeResult();
+    },
     chooseScienceTarget(id) {
       const target = service.scienceTargets().find((item) => item.id === id);
       if (target) {
@@ -273,11 +300,12 @@ async function main() {
       }
     },
     clearFree: () => updateDraft(newMissionDraft()),
-    loadDemo() {
+    loadDemo(withStations = false) {
       if (store.get().surveyArea?.key !== 'jezero') actions.openSurvey(knownArea('jezero'));
       const target = service.scienceTargets()[0];
       updateDraft({ ...newMissionDraft(), shelter: data.site.points.landing,
-        target: { lon: target.lon, lat: target.lat }, targetId: target.id });
+        target: { lon: target.lon, lat: target.lat }, targetId: target.id,
+        stationIds: withStations && data.site.id === 'jezero-issole' ? ['sid', 'rochette'] : [] });
       map.fitPilot();
       actions.runFree();
     },
@@ -286,13 +314,21 @@ async function main() {
       map.fitRoute(orbitalRoute?.coords ?? freeRoute?.out?.coords);
       if (matchMedia('(max-width: 900px)').matches) document.getElementById('map').scrollIntoView({ block: 'start' });
     },
-    async runFree() {
+    showWorstReturn(policy, worst) {
+      if (!worst || !Number.isFinite(worst.lon) || !Number.isFinite(worst.lat)) return;
+      map.showProbe(worst);
+      actions.setEmergency({ marginView: policy, distanceM: Math.round(worst.distanceM) });
+      document.getElementById('panel-emergency').scrollIntoView({ block: 'start' });
+    },
+    async runFree(preferredVariant = null) {
       const { draft } = store.get();
       if (!draft.shelter || !draft.target) return;
       const seq = ++freeSeq;
-      store.set({ freeStatus: 'running', pick: null, orbitalRoute: null, freeRoute: null, freeEvaluation: null });
+      const multiple = Boolean(draft.stationIds?.length);
+      store.set({ freeStatus: 'running', pick: null, orbitalRoute: null, freeRoute: null, freeEvaluation: null, freeVariants: null });
       try {
         if (!isDetailed(draft.shelter) || !isDetailed(draft.target)) {
+          if (multiple) { store.set({ freeStatus: 'stationExtent' }); return; }
           if (fitsAlternate(draft.shelter, draft.target)) {
             let canTransfer = false;
             try {
@@ -312,14 +348,28 @@ async function main() {
           }
           return;
         }
-        const result = await service.planFreeMission(draft);
+        let variants = null;
+        let result = await service.planFreeMission(draft);
+        if (multiple && seq === freeSeq) {
+          const primaryFirst = await service.planFreeMission(draft, true);
+          if (seq !== freeSeq) return;
+          const direct = await service.planFreeMission({ ...draft, stationIds: [] });
+          variants = [{ key: 'extraFirst', route: result }, { key: 'primaryFirst', route: primaryFirst }, { key: 'direct', route: direct }];
+          const evaluated = variants.filter(({ route }) => !route.code).map((variant) => ({
+            ...variant, evaluation: service.evaluateFreeMission(variant.route, store.get().planOptions).evaluation,
+          }));
+          evaluated.sort((a, b) => Number(Boolean(b.evaluation.recommended)) - Number(Boolean(a.evaluation.recommended)) ||
+            b.route.stations.length - a.route.stations.length ||
+            (a.evaluation.recommended?.totalMin ?? Infinity) - (b.evaluation.recommended?.totalMin ?? Infinity));
+          if (evaluated.length) result = (evaluated.find(({ key }) => key === preferredVariant) ?? evaluated[0]).route;
+        }
         if (seq !== freeSeq) return;
         if (result.code) {
-          store.set({ freeRoute: null, freeStatus: result.code });
+          store.set({ freeRoute: null, freeStatus: result.code, freeVariants: variants });
           return;
         }
         const evaluation = service.evaluateFreeMission(result, store.get().planOptions);
-        store.set({ freeStatus: 'ready', freeRoute: result, freeEvaluation: evaluation });
+        store.set({ freeStatus: 'ready', freeRoute: result, freeEvaluation: evaluation, freeVariants: variants });
         if (store.get().mode === 'free' && !store.get().atlasRegion) map.fitRoute(result.out.coords);
       } catch (error) {
         console.error(error);
@@ -382,7 +432,7 @@ async function main() {
         emergency: { ...previous.emergency, routeId: i.routeId, distanceM: i.distanceM, marginView: i.marginView, result: null } });
       actions.setOption({ ...imported.options, paceFactor: data.params.pace[imported.paceKey] });
       if (i.pointA && i.pointB) computeIfReady();
-      if (imported.freeCalculated && imported.mode === 'free') actions.runFree();
+      if (imported.freeCalculated && imported.mode === 'free') actions.runFree(imported.selectedItinerary);
       refreshEmergencyReturn();
     },
     showAlternatives: (visible) => store.set((s) => ({ comparison: { ...s.comparison, visible } })),
@@ -476,7 +526,7 @@ async function main() {
     const isWater = data.site.waterSites?.some(({ id }) => id === waterId);
     const water = isWater ? s.waterSites.find(({ id }) => id === waterId) : null;
     const home = free ? s.freeRoute?.shelter : null;
-    const detour = free ? (s.freeRoute && { legs: s.freeRoute.shapes, itinerary: s.freeRoute.itinerary }) :
+    const detour = free ? (s.freeRoute && { legs: s.freeRoute.shapes, itinerary: s.freeRoute.itinerary, params: s.freeRoute.params }) :
       routeId?.endsWith('-round') ? water?.roundTrip : water?.detour;
     const paceFactor = s.planOptions.paceFactor;
     const resM = s.officialRes;
@@ -562,7 +612,8 @@ async function main() {
 
   // --- panels: the answer first (GO / NO-GO), then mission, plans, own route and details ---
   const sidebar = document.getElementById('sidebar');
-  const ctx = { i18n, data, store, actions, surveySites, regions, isDetailed, fitsAlternate, scienceTargets: service.scienceTargets(),
+  const ctx = { i18n, data, store, actions, surveySites, regions, isDetailed, fitsAlternate, pointCoverage, scienceTargets: service.scienceTargets(),
+    evaluateVariant: (route, options) => service.evaluateFreeMission(route, options).evaluation,
     geologyAt: service.geologyAt, gravity: service.gravityFacts(), radiationReplay: service.radiationReplay() };
   const summaryEl = document.createElement('div');
   sidebar.append(summaryEl);
@@ -707,13 +758,15 @@ async function main() {
       s.freeStatus === 'running' ? 'world.calculating' : 'world.result');
     sidebar.classList.toggle('planner-free', s.mode === 'free');
     sidebar.classList.toggle('planner-eva', Boolean(s.freeRoute));
-    map.setSurveyMode(surveying, s.mode === 'example' || s.surveyArea?.key === 'jezero', s.surveyChoice?.point);
+    map.setSurveyMode(surveying, s.mode === 'example' || s.surveyArea?.key === 'jezero', s.surveyChoice?.point,
+      !s.atlasRegion && s.mode === 'free' ? surveySite(s.surveyArea?.key)?.bounds : null);
   }
 
   let last = {};
   map.onBaseChange(actions.setWorldBase);
   store.subscribe((s) => {
-    if (s.draft !== last.draft || s.surveyArea !== last.surveyArea || s.mode !== last.mode || Boolean(s.freeRoute || s.orbitalRoute) !== Boolean(last.freeRoute || last.orbitalRoute) || s.planOptions !== last.planOptions || s.paceKey !== last.paceKey ||
+    if (s.draft !== last.draft || s.surveyArea !== last.surveyArea || s.mode !== last.mode || s.freeRoute !== last.freeRoute ||
+      s.orbitalRoute !== last.orbitalRoute || s.planOptions !== last.planOptions || s.paceKey !== last.paceKey ||
       s.officialRes !== last.officialRes || s.pointA !== last.pointA || s.pointB !== last.pointB ||
       s.emergency.routeId !== last.emergency?.routeId || s.emergency.distanceM !== last.emergency?.distanceM ||
       s.emergency.marginView !== last.emergency?.marginView) {
@@ -766,7 +819,7 @@ async function main() {
   map.setExampleVisible(store.get().mode === 'example');
   if (initialMode === 'free') {
     map.showFreeMission(store.get().draft, null);
-    if (pendingRoute || saved?.freeCalculated) actions.runFree();
+    if (pendingRoute || saved?.freeCalculated) actions.runFree(pendingRoute ? null : saved.selectedItinerary);
   }
   service.siteCandidates().then((value) => store.set({ siteCandidates: value })).catch((error) => console.error(error));
   last = store.get();

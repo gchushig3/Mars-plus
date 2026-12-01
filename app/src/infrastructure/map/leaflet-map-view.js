@@ -126,7 +126,7 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
   });
   const footprints = L.layerGroup().addTo(map);
   const areaMarker = L.layerGroup().addTo(map);
-  let surveying = true, showLocalLayers = false, selectionPoint = null;
+  let surveying = true, showLocalLayers = false, selectionPoint = null, selectionBounds = null;
   function refreshBaseDetails() {
     function setVisible(layer, show) {
       if (show && !map.hasLayer(layer)) layer.addTo(map);
@@ -561,17 +561,21 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
           .on('click', () => onChoose(key)).bindTooltip(name, { direction: 'top' }).addTo(footprints);
       }
     },
-    setSurveyMode(active, local, point) {
+    setSurveyMode(active, local, point, bounds) {
       if (showLocalLayers !== local) {
         showLocalLayers = local;
         buildLayerControl();
       }
-      if (surveying === active && selectionPoint === point) return;
+      if (surveying === active && selectionPoint === point && selectionBounds === bounds) return;
       surveying = active;
       selectionPoint = point;
+      selectionBounds = bounds;
       areaMarker.clearLayers();
       if (active && point) L.circleMarker([point.lat, point.lon], {
         color: '#fff1ca', radius: 8, weight: 2, fillOpacity: 0, interactive: false,
+      }).addTo(areaMarker);
+      if (!active && bounds) L.rectangle(bounds, {
+        color: '#ffe4a6', opacity: .9, weight: 2, dashArray: '5 6', fill: false, interactive: false,
       }).addTo(areaMarker);
       refreshBaseDetails();
     },
@@ -655,22 +659,34 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
           }
         }
       }
-      const lines = [['free-out', 'free.legend.out', route?.out?.coords, '#69cff3', null],
+      const multi = route?.stations.length > 1;
+      const outbound = multi ? route.shapes.slice(0, -1).map(({ id, coords }, index) =>
+        [id, 'review.routeLeg', coords, index % 2 ? '#9eddd4' : '#69cff3', null,
+          route.stations[index].name ?? lastT('review.selectedTarget')]) :
+        [['free-out', 'free.legend.out', route?.out?.coords, '#69cff3', null]];
+      const lines = [...outbound,
         ['free-back', 'free.legend.back', route?.back?.coords, '#efad62', '6 5'],
         ['free-transfer', 'free.legend.transfer', route?.transfer?.stats?.coords, '#d0a8ee', '2 6'],
         ['orbital', orbital?.method === 'terrain' ? 'world.terrainLine' : 'world.referenceLine',
           orbital?.coords, '#f9d379', orbital?.method === 'terrain' ? null : '7 7']];
-      for (const [id, label, coords, color, dash] of lines) {
+      for (const [id, label, coords, color, dash, name] of lines) {
         if (!coords || coords.length < 2) continue;
-        shapes.push({ id, label, coords, orbital: id === 'orbital' });
-        freeKeys.push([label, lineKey(color, Boolean(dash))]);
+        shapes.push({ id, label, coords, name, orbital: id === 'orbital' });
+        freeKeys.push([label, lineKey(color, Boolean(dash)), { name }]);
         for (const offset of id === 'orbital' ? [-360, 0, 360] : [0]) {
           const path = coords.map(([lon, lat]) => [lat, lon + offset]);
           L.polyline(path, { color: '#17120f', opacity: 0.7, weight: 9, interactive: false }).addTo(layers.free);
           trackProfileHover(L.polyline(path, { color, weight: 5, dashArray: dash }), id).addTo(layers.free);
         }
       }
-      if (route?.workspace) L.circleMarker([route.workspace.lat, route.workspace.lon],
+      if (multi) {
+        route.stations.forEach(({ name, workspace }, index) => {
+          const icon = pin('ab', '#69cff3', '+' + (index + 1));
+          const tooltip = Object.assign(document.createElement('span'), { textContent: name ?? lastT('review.selectedTarget') });
+          L.marker([workspace.lat, workspace.lon], { icon, keyboard: true, bubblingMouseEvents: false })
+            .bindTooltip(tooltip, { direction: 'top' }).addTo(draftMarkers);
+        });
+      } else if (route?.workspace) L.circleMarker([route.workspace.lat, route.workspace.lon],
         { radius: 5, weight: 2, color: '#fbf1d9', fillColor: '#69cff3', fillOpacity: 1, interactive: false }).addTo(draftMarkers);
       setProfileRoutes('free', shapes);
       renderLegends();

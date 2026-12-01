@@ -60,10 +60,24 @@ export function summarizeMargin(samples, times, policy, factor, limit) {
       unreachable = true;
     } else {
       const timeMin = value * factor;
-      if (!worst || timeMin > worst.timeMin) worst = { legId: p.legId, stop: p.stop, distanceM: p.distanceM, timeMin };
+      if (!worst || timeMin > worst.timeMin) worst = {
+        legId: p.legId, stop: p.stop, distanceM: p.distanceM, lon: p.lon, lat: p.lat, timeMin,
+      };
     }
   }
   return { worst, unknownM, unreachableM, incomplete, unreachable, maxMinutes: limit, overLimit: Boolean(worst && worst.timeMin > limit) };
+}
+
+export function assessReturnScenarios(summaries, { paceFactor, returnLimitMin: limit }) {
+  return Object.fromEntries(['fast', 'dust'].map((policy) => {
+    const summary = summaries?.[policy];
+    const worst = summary?.worst;
+    const timeMin = Number.isFinite(worst?.timeMin) ? worst.timeMin * paceFactor : null;
+    const marginMin = timeMin === null ? null : limit - timeMin;
+    const status = summary?.unreachable ? 'unreachable'
+      : summary?.incomplete || marginMin === null ? 'unknown' : marginMin < 0 ? 'over' : 'within';
+    return [policy, { status, timeMin, marginMin, limit, worst }];
+  }));
 }
 
 function evenlySpaced(length) {

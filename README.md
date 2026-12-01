@@ -1,10 +1,10 @@
 # MARS+ — EVA planner for Mars (Jezero crater pilot)
 
-[Continuación V2 y validación](docs/es/continuacion-v2.md) · [Planificador libre y atlas regional](docs/es/planificador-libre-y-atlas.md)
+[Continuación V2 y validación](docs/es/continuacion-v2.md) · [Planificador libre y atlas regional](docs/es/planificador-libre-y-atlas.md) · [Auditoría de MARS+](docs/es/auditoria-mars-plus-2026-11-30.md)
 
 **NASA Space Apps Challenge 2026 · Interplanetary Survival Guide: Martian Map**
 
-MARS+ is a decision-support prototype for a round-trip traverse from **Octavia E. Butler Landing** to the **Issole outcrop** in Jezero crater. A hypothetical habitat is placed at Perseverance’s real landing site. The modeled 2 m route to the sampling stop is 948 m. MARS+ combines NASA orbital and surface data to plan where to walk, when to leave and what fieldwork fits the selected scenario.
+MARS+ is a Mars explorer and surface traverse planning prototype. Compare planetary layers, choose an area and calculate a terrain route. The Jezero pilot models walks from a selected refuge to documented stations. The Issole and Rimplas examples use Perseverance’s landing site as a reference refuge.
 
 > [Explore the Mars globe in English](https://gchushig3.github.io/Mars-plus/?lang=en) · [Seven-slide demo](https://gchushig3.github.io/Mars-plus/demo/) · [Source code](https://github.com/gchushig3/Mars-plus)
 
@@ -12,17 +12,18 @@ MARS+ is a decision-support prototype for a round-trip traverse from **Octavia E
 
 ## What it does
 
-- **3D Mars globe as the entry screen:** a WebGL2 globe built by the MARS+ team. It has four global layers (Viking, MOLA, USGS geology and seasonal dust). The highlighted footprint follows the bounds of the Jezero terrain dataset. Select it or zoom in near it to open the local map with geology enabled. Use `?view=local` to open the EVA map directly.
+- **Choose an area on Mars:** compare Viking imagery, MOLA elevation, orbital slope, USGS geology and historical dust on the globe. The gold markers and area cards show where more detailed data are available in Jezero, Gale and Arcadia. Confirm an area before choosing points. Use `?view=local` to open the geographic explorer directly.
+- **Global terrain routes:** short trips can use the USGS 200 m MOLA/HRSC DEM. The app displays the source, scale and why it used a coarser grid or a distance reference. HiRISE scenes in Gale and Arcadia support regional terrain exploration.
 - **Local EVA map (≈1 km², 2 m grid):** HiRISE 25 cm imagery and modeled outbound and return routes. The landing and Issole points open Perseverance photos. The layer control offers routes to scientific sites, walking effort, slope, Jezero geology, CRISM and the rover traverse.
 - **Elevation profile under the map:** choose any displayed route. The probe is shared with the map. The Perseverance line uses elevations sampled from HiRISE, with gaps outside the pilot terrain.
-- **Science stops:** Issole links the annotated Quartier workspace, its mineral measurements and NASA's sample records. Other documented sites have routes and separate results for photography and photography plus sampling, as a detour on the Issole EVA or a dedicated round trip. The planner rechecks the workspace, time, weather and radiation for each option.
+- **Science stops:** choose up to two additional documented photo stops in the Issole package and compare two orders with the direct itinerary. Review the workspace, time, weather, radiation and return margins for each. The scenario export includes the selected option, stations and modeled result alongside its inputs.
 - **Mars gravity explained:** 0.38 g, what it changes for loads, walking speed, slopes and falls, with a weight converter. It explains the model; the cost formula is unchanged.
 - **Least-effort route A → B:** click two points and an A* search runs in your browser (Web Worker) over the 2 m terrain grid. Cost = time to cross each cell, from directional slope, roughness, sand (aeolian bedforms) and rocks detected in HiRISE.
-- **EVA plan chain:** plans **A** (photo + sample), **C** (sample only) and **B** (documentation only) × every departure hour → **terrain → science → time → weather → radiation**. A plan that fails one filter is rejected with its reason; nothing compensates for a safety failure.
+- **EVA plan chain:** plans and departure hours pass through terrain, science, time, weather, radiation and the selected return policy. The result displays normal and dust return margins next to the departure assessment.
 - **Real conditions:** Perseverance MEDA weather at Issole (sols 286–339, including the January 2022 regional dust storm) and Curiosity RAD dosimetry around the **28 Oct 2021 solar particle event**.
 - **Validity checks built in:**
   - **Sand sensitivity:** routes and plans are recomputed with sand ×1.5 / ×2 / ×3.
-  - **Obstacle-model check:** 8 of 1,059 cells sampled along Perseverance's drive inside the area were flagged as blocked. This check covers the observed traverse and does not validate human walking or off-route hazards.
+  - **Rover corridor check:** compares cells crossed by straight segments between published waypoints with the terrain mask. Reports the clipped length and the blocked-cell overlap. Human walking and off-corridor hazard assessment require further validation.
   - **Real rover photos** of what the crew will see at Issole.
 - **Emergency return during the EVA:** select an itinerary and show estimated minutes to the habitat along it. Select a section or enter the metres walked to compare normal, dust and solar-event returns from the same point. Solar uses the fastest route and the selected historical RAD day's peak rate. Dust applies a slope cap, penalties for dunes and loss of line of sight, and a slower walking pace. The plans panel compares measured Mastcam-Z opacity during the 2022 and 2024 dust episodes at Jezero. Combining a Jezero dust observation with the Gale RAD event is a prototype scenario.
 - **Explains itself:** "Recommended: Plan C, depart 09:00, back 11:39 … Plan A is out — Time: exceeds the 180-min limit by 5 min."
@@ -42,7 +43,8 @@ MARS+ is a decision-support prototype for a round-trip traverse from **Octavia E
 | Mars rock samples catalog | Robine and Malay samples | NASA |
 | Jezero crater floor campaign | Images, mineral measurements and site context for the science stops | [Sun et al.](https://doi.org/10.1029/2022JE007613), [Simon et al.](https://doi.org/10.1029/2022JE007474) |
 | Viking MDIM 2.1 colour mosaic | Globe base layer | NASA/JPL/USGS, via Mars Trek |
-| MOLA MEGDR (8 px/deg) | Globe elevation layer | NASA MGS, PDS Geosciences |
+| MOLA MEGDR (8 and 16 px/deg) | Globe elevation, global route fallback and orbital slope | NASA MGS, PDS Geosciences |
+| USGS MOLA/HRSC (200 m) | Short orbital routes where range reads are available | USGS Astrogeology |
 | Geologic Map of Mars (SIM 3292) | Globe geology layer (44 units) | USGS for NASA |
 | MRO CRISM CAR browse image (FRT00005C5E, 18 m/pixel) | Optional orbital mineral indicators in Jezero | [NASA PDS](https://pds-geosciences.wustl.edu/mro/mro-m-crism-5-rdr-mptargeted-v1/mrocr_4001/browse/2007/2007_139/frt00005c5e/) |
 | Star field (Deep Star Maps) | Globe background | NASA Goddard SVS, ESA/Gaia/DPAC |

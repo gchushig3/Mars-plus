@@ -244,6 +244,31 @@ table.data th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .survey-map-panel .lead { margin: .65rem 0; }
 .survey-sites-list { display: flex; flex-wrap: wrap; gap: .45rem; }
 .survey-choice { margin: .8rem 0; }
+.survey-evidence { display: grid; gap: .28rem; font-size: .83rem; line-height: 1.4; }
+.survey-evidence strong { color: var(--accent); }
+.survey-evidence-links { display: flex; flex-wrap: wrap; gap: .25rem .6rem; }
+.survey-compare { margin-top: .65rem; font-size: .88rem; }
+.survey-compare summary { cursor: pointer; color: var(--accent); }
+.survey-compare section { border-top: 1px solid var(--line); margin-top: .55rem; padding-top: .55rem; }
+.survey-compare section p { margin: .32rem 0; }
+.summary-return { margin: .4rem 0 0; color: #f9d379; font-size: .82rem; }
+.return-review { border-top: 1px solid var(--line); padding-top: .7rem; margin-top: .75rem; }
+.return-review-grid { display: grid; gap: .5rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.return-review-item { display: grid; align-content: start; gap: .3rem; padding: .6rem;
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; }
+.return-review-item[data-status="within"] > span { color: #a1e3ae; }
+.return-review-item[data-status="over"] > span, .return-review-item[data-status="unreachable"] > span { color: #ffab8b; }
+.return-review-item p, .variant-row p { margin: .15rem 0; }
+.return-review-item .btn { text-align: left; }
+.station-choices { display: grid; gap: .55rem; margin-block: .5rem; }
+.station-choices label { display: grid; grid-template-columns: auto 1fr; gap: 0 .4rem; align-items: start; }
+.station-choices small { grid-column: 2; color: var(--muted); }
+.free-variants:not([hidden]) { display: grid; gap: .4rem; margin-top: .75rem; }
+.free-variants > p { margin: 0; }
+.variant-row { padding: .6rem .7rem; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; }
+.variant-row button[aria-pressed="true"] { color: #ffdf99; border-color: #e7a84d; }
+.station-list, .terrain-reasons { padding-inline-start: 1.3rem; }
+@media (max-width: 360px) { .return-review-grid { grid-template-columns: 1fr; } }
 .survey-map-panel button:disabled { opacity: .54; cursor: not-allowed; }
 .map-wrap.surveying .profile-toggle, .map-wrap.surveying .profile-drawer { display: none; }
 #map .mars-layer-menu { padding: 0; }

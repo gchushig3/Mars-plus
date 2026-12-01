@@ -4,6 +4,7 @@
 // The renderer (infrastructure/globe) and the dust maps (application/dust-maps.js) are injected
 // by main.js — this view never imports domain/ or infrastructure/.
 import { h, s, clear } from '../../shared/dom.js';
+import { surveyComparison, surveyEvidence } from '../panels/survey-coverage.js';
 
 const LAYER_KEYS = ['viking', 'mola', 'slope', 'geology', 'dust'];
 
@@ -38,12 +39,15 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
   el.surveyTitle = h('h2', { id: 'globe-survey-title' });
   el.surveyGuide = h('p', { class: 'g-survey-guide' });
   el.surveyName = h('strong', {});
-  el.surveyInfo = h('span', {});
+  el.surveyInfo = h('div', {});
+  el.surveyCompare = h('div', {});
   el.surveySelected = h('div', { class: 'g-survey-selected', 'aria-live': 'polite', hidden: true }, el.surveyName, el.surveyInfo);
   el.surveyLens = h('button', { type: 'button', class: 'btn', onclick: () => selectPoint(flat ? flatMap.center() : globe?.camera) });
   el.surveyOpen = h('button', { type: 'button', class: 'btn btn-primary', disabled: true, onclick: openSelected });
+  el.surveyAvailability = h('p', { class: 'note', role: 'status', hidden: true });
   el.survey = h('section', { class: 'g-survey', 'aria-labelledby': 'globe-survey-title' },
-    el.surveyTitle, el.surveyGuide, el.surveySelected, h('div', { class: 'g-survey-buttons' }, el.surveyLens, el.surveyOpen));
+    el.surveyTitle, el.surveyGuide, el.surveySelected, h('div', { class: 'g-survey-buttons' }, el.surveyLens, el.surveyOpen),
+    el.surveyAvailability, el.surveyCompare);
   el.placesToggle = h('button', { type: 'button', class: 'g-round', 'aria-expanded': 'false', 'aria-controls': 'g-places', onclick: () => showPlaces(el.places.hidden) }, h('span', { class: 'g-place-icon', 'aria-hidden': 'true' }));
   el.placesTitle = h('h3', { id: 'g-places-title' });
   el.placeButtons = Object.keys(PLACES).map((key) => h('button', { type: 'button', 'data-place': key, 'aria-pressed': 'false', onclick: () => goToPlace(key) }, h('span', {}), h('small', {})));
@@ -103,11 +107,13 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
     el.surveyGuide.textContent = t('survey.globeGuide');
     el.surveyLens.textContent = t('survey.useCenter');
     el.surveyOpen.textContent = t('survey.open');
+    el.surveyAvailability.textContent = t('review.localUnavailable');
     siteButtons.forEach(({ key, button }) => {
       button.lastChild.textContent = t(`place.${key}`);
       button.setAttribute('aria-label', t('survey.inspect', { name: t(`place.${key}`) }));
     });
     syncFlatSites();
+    el.surveyCompare.replaceChildren(surveyComparison(i18n, surveySites));
     renderSelection();
     el.controls.setAttribute('aria-label', t('globe.controls'));
     for (const [btn, label] of [[el.placesToggle, 'globe.places'], [el.reset, 'globe.reset'], [el.zoomOut, 'globe.zoomOut'], [el.zoomIn, 'globe.zoomIn']]) { btn.setAttribute('aria-label', t(label)); btn.title = t(label); }
@@ -190,10 +196,12 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
     el.surveyLens.disabled = !flat && !globe;
     el.placeButtons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.place === selection?.key)));
     if (!selection) return;
-    const site = surveySites.find(({ key }) => key === selection.key);
+    const { lat, lon } = selection.point;
+    const site = surveySites.find(({ key, bounds: [[south, west], [north, east]] }) =>
+      key === selection.key || (lat >= south && lat <= north && lon >= west && lon <= east));
     el.surveyName.textContent = selection.key ? t(`place.${selection.key}`) :
       coordinate(selection.point.lat, 'dir.N', 'dir.S') + ' · ' + coordinate(selection.point.lon, 'dir.E', 'dir.W');
-    el.surveyInfo.textContent = site ? t(`survey.note.${site.key}`) : t('survey.orbital');
+    el.surveyInfo.replaceChildren(surveyEvidence(i18n, site));
   }
 
   function selectPoint(point, key = null) {
@@ -392,7 +400,7 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
       onFrame(globe.camera);
     },
     useFlat,
-    setSurveySites(sites) {
+    setSurveySites(sites, mayPlan = true) {
       surveySites = sites;
       siteButtons.length = 0;
       clear(el.siteMarks);
@@ -406,7 +414,8 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
         siteButtons.push({ key, center, corners: [{ lat: north, lon: west }, { lat: north, lon: east },
           { lat: south, lon: east }, { lat: south, lon: west }], button, polygon });
       }
-      surveyReady = true;
+      surveyReady = mayPlan;
+      el.surveyAvailability.hidden = mayPlan;
       setTexts();
     },
     get mapBase() { return MAP_BASES[activeLayer]; },

@@ -16,9 +16,11 @@ export function createSummaryBar(el, { i18n }) {
       const insufficient = !rec && ev.closest?.status === 'insufficient';
       clear(el);
       el.className = `summary ${rec ? 'ok' : insufficient ? 'warn' : 'bad'}`;
+      const returns = ev.returnScenarios;
+      const returnNote = returns && Object.values(returns).some(({ status }) => status !== 'within');
       el.append(
         h('div', { class: 'summary-heading' },
-          h('strong', {}, rec ? t('explain.go') : insufficient ? t('explain.unknown') : t('explain.noGo')),
+          h('strong', {}, rec ? t('review.nominal') : insufficient ? t('explain.unknown') : t('explain.noGo')),
           h('span', {}, rec ? (free ? t('free.title') : t('summary.plan', { planId: rec.planId, planName: planName(i18n, rec.planId) }))
             : insufficient ? reasonText(i18n, ev.closest.reason) : t('summary.noGo')),
           h('a', { href: free ? '#panel-free' : '#panel-plans' }, t('summary.why'))));
@@ -31,6 +33,7 @@ export function createSummaryBar(el, { i18n }) {
         ];
         el.append(h('dl', { class: 'summary-metrics' }, metrics.map(([key, value]) =>
           h('div', {}, h('dt', {}, t(`summary.${key}`)), h('dd', { class: 'mono' }, value)))));
+        if (returnNote) el.append(h('p', { class: 'summary-return' }, t('review.checkReturn')));
       }
     },
   };

@@ -16,7 +16,7 @@ export function buildTimeline(params, plan, legs, paceFactor = 1, { itinerary, h
   const segments = [];
   let t = 0, distanceM = 0;
   const ordered = itinerary ?? legsOfPlan(params, plan).map((legId, i) => ({ legId, task: plan.tasks[i] }));
-  for (const { legId, task, stop } of ordered) {
+  for (const { legId, task, stop, stopName } of ordered) {
     const leg = legs[legId];
     if (!leg || leg.coords.length < 2) throw new Error(`leg ${legId} has no route`);
     const cum = leg.cumMin.map((m) => m * paceFactor);
@@ -28,7 +28,7 @@ export function buildTimeline(params, plan, legs, paceFactor = 1, { itinerary, h
     if (task) {
       const at = leg.coords.at(-1);
       const minutes = taskMinutes(params, task);
-      segments.push({ kind: 'task', task, stop: stop ?? stopOfTask(params, task), start: t, end: t + minutes, at, distanceM });
+      segments.push({ kind: 'task', task, stop: stop ?? stopOfTask(params, task), stopName, start: t, end: t + minutes, at, distanceM });
       t += minutes;
     }
   }
@@ -41,7 +41,8 @@ export function positionAt(timeline, minute) {
   if (timeline.homeEndpoints && m <= 0) return { minute: 0, distanceM: 0, atHome: true };
   if (timeline.homeEndpoints && m >= timeline.outsideMin) return { minute: timeline.outsideMin, distanceM: timeline.distanceM, atHome: true };
   const seg = timeline.segments.find((s) => m >= s.start && m < s.end) ?? timeline.segments[timeline.segments.length - 1];
-  if (seg.kind === 'task') return { minute: m, distanceM: seg.distanceM, atHome: false, kind: 'task', task: seg.task, stop: seg.stop, lon: seg.at[0], lat: seg.at[1] };
+  if (seg.kind === 'task') return { minute: m, distanceM: seg.distanceM, atHome: false, kind: 'task', task: seg.task,
+    stop: seg.stop, stopName: seg.stopName, lon: seg.at[0], lat: seg.at[1] };
   const local = m - seg.start;
   let k = 1;
   while (k < seg.cum.length - 1 && seg.cum[k] < local) k++;

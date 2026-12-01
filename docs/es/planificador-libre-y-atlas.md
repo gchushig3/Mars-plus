@@ -4,6 +4,14 @@ MARS+ empieza con **Elige una zona**. En el globo, abre **Capas de Marte** y alt
 
 Con **Abrir zona en el mapa**, el mapa se acerca al sector y muestra la fase **Define la caminata**. En Jezero aparecen los objetivos documentados y las capas locales de terreno, ciencia y candidatos de refugio o aterrizaje. En Gale y Arcadia, la imagen y el relieve o la pendiente muestran el recorte HiRISE si la capa correspondiente está activa. Selecciona el punto de partida y el destino con dos clics o escribe sus coordenadas. **Calcular recorrido** muestra distancia, fuente y resolución. **Perfil de elevación** sigue la ruta calculada.
 
+## Comparación de sectores y recorridos
+
+**Comparar datos de las zonas** muestra la cobertura, la resolución, la procedencia y el tipo de análisis disponible. Al elegir origen y destino, el planificador actualiza la cobertura indicada en cada punto. La huella de datos se mantiene visible en el mapa del sector.
+
+En el sector Issole, **Añadir paradas científicas** permite elegir hasta dos destinos documentados de fotografía. El botón **Probar Sid, Rochette e Issole** usa Octavia E. Butler Landing como refugio de referencia y compara las paradas adicionales primero, el destino principal primero y el recorrido directo. Cada orden recalcula espacio de trabajo, marcha, tareas y contingencia. El orden inicial se elige entre los planes que cumplen la política vigente, dando preferencia a más paradas y luego al menor tiempo. También se pueden abrir los recorridos que exceden el presupuesto y ver por qué.
+
+El resultado muestra el margen normal y el de polvo como la diferencia entre el límite seleccionado y el máximo tiempo estimado para volver. **Ver punto crítico** sitúa el cursor de contingencia en esa posición. El intervalo de marcha compara los ritmos rápido y lento sobre el mismo trazado. Los resultados representan el escenario histórico y sus supuestos.
+
 ## Criterios de exploración y de una EVA
 
 | Decisión | Referencia NASA | Aplicación en MARS+ |
@@ -29,7 +37,7 @@ La selección de un sitio tripulado también depende de la nave, comunicaciones,
 
 Las rutas topográficas usan la búsqueda A* existente en una ventana acotada del DEM, con un costo dependiente de la pendiente entre celdas. La elevación es la única variable de ese cálculo orbital. El arco de referencia sigue un círculo máximo. Las líneas cruzan la longitud 180° conservando la distancia corta. Solo Jezero usa el modelo de dunas, rocas, refugios, meteorología y radiación histórica para estudiar una EVA.
 
-El PDS publica MOLA en una cuadrícula de 5760 × 2880. El exportador [build-world-terrain.py](../../pipeline/04-export/build-world-terrain.py) reorganiza las longitudes y divide el DEM de elevación en 18 bloques sin pérdida, con un SHA-256 por bloque y por producto original. La vista de relieve es una imagen derivada de esa misma cuadrícula. El producto de 200 m se consulta por rangos de bytes sin descargar el GeoTIFF completo. Si tarda demasiado o no devuelve el rango, se usa el MOLA publicado con MARS+. [NASA PDS · MOLA MEGDR](https://pds-geosciences.wustl.edu/missions/mgs/megdr.html) · [USGS · MOLA/HRSC](https://astrogeology.usgs.gov/search/map/Mars/Topography/HRSC_MOLA_Blend/Mars_HRSC_MOLA_BlendShade_Global_200mp_v2) · [USGS · geología global](https://pubs.usgs.gov/sim/3292/)
+El PDS publica MOLA en una cuadrícula de 5760 × 2880. El exportador [build-world-terrain.py](../../pipeline/04-export/build-world-terrain.py) reorganiza las longitudes y divide el DEM de elevación en 18 bloques sin pérdida, con un SHA-256 por bloque y por producto original. La vista de relieve es una imagen derivada de esa misma cuadrícula. El producto de 200 m se consulta para distancias geodésicas de hasta 8 km, con límites de ventana y de tiempo. Las ventanas altas agrupan filas en rangos para reducir solicitudes. El resultado informa si se recurrió a MOLA por alcance, falta de datos o fallo del proveedor. [NASA PDS · MOLA MEGDR](https://pds-geosciences.wustl.edu/missions/mgs/megdr.html) · [USGS · MOLA/HRSC](https://astrogeology.usgs.gov/search/map/Mars/Topography/HRSC_MOLA_Blend/Mars_HRSC_MOLA_BlendShade_Global_200mp_v2) · [USGS · geología global](https://pubs.usgs.gov/sim/3292/)
 
 ## Planificación en Jezero
 

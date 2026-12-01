@@ -1,17 +1,24 @@
 import { readAtlasSamples } from '../data/atlas-samples.js';
 import { verifySiteAsset } from '../data/static-site-repository.js';
-import { inBounds, referenceArc, summarizeTerrain, terrainWindow, topographicPath, wrapMarsLongitude } from '../../domain/routing/mars-route.js';
+import { inBounds, marsDistance, referenceArc, summarizeTerrain, terrainWindow, topographicPath, wrapMarsLongitude } from '../../domain/routing/mars-route.js';
 
 const BLEND = Object.freeze({
   id: 'blend', width: 106694, height: 53347, west: -180, north: 90,
   dx: 360 / 106694, dy: 180 / 53347, wrap: true, overviewM: [200, 200],
-  dataOffset: 854272, rowBytes: 213388, nodata: -32768,
+  dataOffset: 854272, rowBytes: 213388, nodata: -32768, fileBytes: 11384463908,
   source: 'https://astrogeology.usgs.gov/search/map/Mars/Topography/HRSC_MOLA_Blend/Mars_HRSC_MOLA_BlendShade_Global_200mp_v2',
   url: 'https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/Mars/HRSC_MOLA_Blend/Mars_HRSC_MOLA_BlendDEM_Global_200mp_v2.tif',
 });
 
 const mod = (x, n) => (x % n + n) % n;
 const inspectable = (grid, r, c) => r >= 0 && r < grid.height && (grid.wrap || (c >= 0 && c < grid.width));
+const MAX_BLEND_DISTANCE_M = 8000;
+
+/** Apply the same distance budget in every direction before checking the raster work budget. */
+export function blendWindowFor(a, b) {
+  if (marsDistance(a, b) > MAX_BLEND_DISTANCE_M) return null;
+  return terrainWindow(BLEND, a, b, 18000);
+}
 
 async function gunzip(bytes) {
   return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
@@ -19,12 +26,27 @@ async function gunzip(bytes) {
 
 export async function readBlendStrip(grid, row, column, count, fetchRange = fetch, signal = AbortSignal.timeout(6000)) {
   const start = grid.dataOffset + row * grid.rowBytes + column * 2;
+  return readBlendRange(grid, start, count, fetchRange, signal);
+}
+
+async function readBlendRange(grid, start, count, fetchRange, signal) {
   const bytes = count * 2;
+  const end = start + bytes - 1;
   const response = await fetchRange(grid.url, {
-    headers: { Range: 'bytes=' + start + '-' + (start + bytes - 1) },
+    headers: { Range: 'bytes=' + start + '-' + end },
     signal,
   });
-  if (response.status !== 206) throw new Error('USGS raster did not return a partial response');
+  if (response.status !== 206) {
+    await response.body?.cancel();
+    throw new Error('USGS raster did not return a partial response');
+  }
+  // Some cross-origin servers do not expose Content-Range to browsers.
+  const range = response.headers.get('Content-Range');
+  if (range && (!range.startsWith('bytes ' + start + '-' + end + '/') ||
+      (grid.fileBytes && range !== 'bytes ' + start + '-' + end + '/' + grid.fileBytes))) {
+    await response.body?.cancel();
+    throw new Error('USGS raster returned a different byte range or product size');
+  }
   const block = await response.arrayBuffer();
   if (block.byteLength !== bytes) throw new Error('USGS raster strip has an unexpected byte length');
   return new Int16Array(block);
@@ -33,25 +55,45 @@ export async function readBlendStrip(grid, row, column, count, fetchRange = fetc
 async function blendWindow(grid, win) {
   const work = [];
   const z = new Float32Array(win.rows * win.cols).fill(NaN);
-  for (let j = 0; j < win.rows; j++) {
+  // Taller windows coalesce up to four rows per fetch. This trades a bounded
+  // amount of transfer for fewer network round trips on north–south routes.
+  const rowStep = win.rows > 24 ? 4 : 1;
+  for (let j = Math.max(0, -win.r0); j < win.rows; j += rowStep) {
     const row = win.r0 + j;
-    if (row < 0 || row >= grid.height) continue;
+    if (row >= grid.height) break;
+    const rows = Math.min(rowStep, win.rows - j, grid.height - row);
+    if (rows > 1 && mod(win.c0, grid.width) + win.cols > grid.width) {
+      work.push({ row, rows, col: 0, count: grid.width, offset: j * win.cols, wrap: true });
+      continue;
+    }
     for (let c = 0; c < win.cols;) {
       const col = mod(win.c0 + c, grid.width);
       const count = Math.min(win.cols - c, grid.width - col);
-      work.push({ row, col, count, offset: j * win.cols + c });
+      work.push({ row, rows, col, count, offset: j * win.cols + c });
       c += count;
     }
   }
-  const signal = AbortSignal.timeout(7000);
+  const controller = new AbortController();
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(14000)]);
   let cursor = 0;
-  await Promise.all(Array.from({ length: Math.min(10, work.length) }, async () => {
-    for (; cursor < work.length;) {
-      const { row, col, count, offset } = work[cursor++];
-      const block = await readBlendStrip(grid, row, col, count, fetch, signal);
-      block.forEach((value, i) => { if (value !== grid.nodata) z[offset + i] = value; });
-    }
-  }));
+  try {
+    await Promise.all(Array.from({ length: Math.min(8, work.length) }, async () => {
+      for (; cursor < work.length;) {
+        signal.throwIfAborted();
+        const { row, rows, col, count, offset, wrap } = work[cursor++];
+        const stride = grid.rowBytes / 2;
+        const block = await readBlendStrip(grid, row, col, count + (rows - 1) * stride, fetch, signal);
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < (wrap ? win.cols : count); c++) {
+            const value = block[r * stride + (wrap ? mod(win.c0 + c, grid.width) : c)];
+            if (value !== grid.nodata) z[offset + r * win.cols + c] = value;
+          }
+        }
+      }
+    }));
+  } finally {
+    controller.abort();
+  }
   return z;
 }
 
@@ -108,14 +150,15 @@ export function createOrbitalPlanner(regions, params, base = 'data/world/', atla
     return topographicPath(grid, win, elevations, a, b, params);
   }
 
-  function withSource(result, grid) {
-    return { ...result, sourceId: grid.id, source: grid.source, overviewM: grid.overviewM };
+  function withSource(result, grid, reasons) {
+    return { ...result, sourceId: grid.id, source: grid.source, overviewM: grid.overviewM, reasons };
   }
 
   const matchRegion = (p, q = p) => Object.entries(regions).find(([, e]) => inBounds(p, e.bounds) && inBounds(q, e.bounds));
 
   return {
     async plan(a, b) {
+      const reasons = [];
       const scene = matchRegion(a, b);
       if (scene) {
         const [id, entry] = scene;
@@ -134,30 +177,31 @@ export function createOrbitalPlanner(regions, params, base = 'data/world/', atla
               return raw === 65535 ? NaN : elevationBaseM + raw / 10;
             });
             const result = await solve(grid, win, a, b);
-            if (result) return withSource(result, grid);
-          } catch { /* Continue with coarser terrain if regional samples are unavailable. */ }
-        }
+            if (result) return withSource(result, grid, reasons);
+            reasons.push('sceneGap');
+          } catch { reasons.push('sceneUnavailable'); }
+        } else reasons.push('sceneExtent');
       }
-      const narrow = terrainWindow(BLEND, a, b, 18000);
-      // One short HTTP range per row. Bound remote calls, and retain the bundled global data if they fail.
-      if (narrow && narrow.rows <= 45) {
+      const narrow = blendWindowFor(a, b);
+      if (narrow) {
         try {
           const z = await blendWindow(BLEND, narrow);
           const result = topographicPath(BLEND, narrow, z, a, b, params);
-          if (result) return withSource(result, BLEND);
-        } catch { /* Continue with the packaged MOLA raster. */ }
-      }
+          if (result) return withSource(result, BLEND, reasons);
+          reasons.push('blendGap');
+        } catch { reasons.push('blendUnavailable'); }
+      } else reasons.push(marsDistance(a, b) > MAX_BLEND_DISTANCE_M ? 'blendDistance' : 'blendExtent');
       const grid = await molaModel();
-      if (Math.max(Math.abs(a.lat - b.lat), Math.abs(wrapMarsLongitude(a.lon - b.lon))) < 18) {
-        const result = await solve(grid, terrainWindow(grid, a, b), a, b);
-        if (result) return withSource(result, grid);
-      }
+      const window = marsDistance(a, b) < 1000000 ? terrainWindow(grid, a, b) : null;
+      const result = await solve(grid, window, a, b);
+      if (result) return withSource(result, grid, reasons);
+      reasons.push(window ? 'molaGap' : 'referenceExtent');
       const coords = referenceArc(a, b);
       const samples = await grid.readSamples(coords.map(([lon, lat]) =>
         [Math.max(0, Math.min(grid.height - 1, Math.floor((90 - lat) / grid.dy))),
           Math.floor((wrapMarsLongitude(lon) + 180) / grid.dx)]));
       return withSource({ ...summarizeTerrain(coords.map(([lon, lat], i) => [lon, lat, samples[i]])),
-        method: 'reference' }, grid);
+        method: 'reference' }, grid, reasons);
     },
   };
 }

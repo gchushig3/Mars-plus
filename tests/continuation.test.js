@@ -1,6 +1,6 @@
 import { test, assert, assertClose, assertEqual } from './harness.js';
 import { createStaticSiteRepository, indexSiteManifest, verifySiteAsset } from '../app/src/infrastructure/data/static-site-repository.js';
-import { createOrbitalPlanner, readBlendStrip } from '../app/src/infrastructure/routing/orbital-route-planner.js';
+import { blendWindowFor, createOrbitalPlanner, readBlendStrip } from '../app/src/infrastructure/routing/orbital-route-planner.js';
 import { marsDistance, referenceArc, terrainWindow, topographicPath } from '../app/src/domain/routing/mars-route.js';
 import { createRouteCore } from '../app/src/infrastructure/routing/route-core.js';
 import { createMissionService } from '../app/src/application/use-cases.js';
@@ -240,6 +240,7 @@ test('world: actual MOLA data produce a terrain route and a long-distance refere
   const route = await planner.plan(a, b);
   assertEqual(route.sourceId, 'mola');
   assertEqual(route.method, 'terrain');
+  assert(route.reasons.includes('blendDistance'));
   assert(route.distanceM >= marsDistance(a, b) - 0.001);
   assert(route.coords.every(([, , z]) => Number.isFinite(z)));
   const reference = await planner.plan(a, { lon: 137.4, lat: -4.7 });
@@ -260,10 +261,12 @@ test('world: same-cell picks retain their actual distance without a terrain deto
 });
 
 test('world: USGS strip reads a bounded byte range and rejects a whole-file response', async () => {
-  const grid = { url: 'https://example.test/dem.tif', dataOffset: 854272, rowBytes: 213388 };
+  const grid = { url: 'https://example.test/dem.tif', dataOffset: 854272, rowBytes: 213388, fileBytes: 11384463908 };
   const values = await readBlendStrip(grid, 2, 5, 3, async (_url, { headers }) => {
     assertEqual(headers.Range, 'bytes=1281058-1281063');
-    return new Response(new Int16Array([-600, -32768, 12000]), { status: 206 });
+    return new Response(new Int16Array([-600, -32768, 12000]), {
+      status: 206, headers: { 'Content-Range': 'bytes 1281058-1281063/11384463908' },
+    });
   });
   assertEqual(values[0], -600);
   assertEqual(values[2], 12000);
@@ -271,6 +274,63 @@ test('world: USGS strip reads a bounded byte range and rejects a whole-file resp
   try { await readBlendStrip(grid, 2, 5, 3, async () => new Response('', { status: 200 })); }
   catch { rejected = true; }
   assert(rejected);
+  rejected = false;
+  try {
+    await readBlendStrip(grid, 2, 5, 3, async () => new Response(new Int16Array(3), {
+      status: 206, headers: { 'Content-Range': 'bytes 1281060-1281065/11384463908' },
+    }));
+  } catch { rejected = true; }
+  assert(rejected, 'reject mismatched range metadata before decoding');
+});
+
+test('world: equal-distance orientations use the same DEM eligibility near and past the limit', () => {
+  const origin = { lat: 0.25, lon: 0.25 };
+  for (const target of [{ lat: 0.35, lon: 0.25 }, { lat: 0.25, lon: 0.35 }]) {
+    assert(Math.max(blendWindowFor(origin, target).rows, blendWindowFor(origin, target).cols) > 45);
+  }
+  for (const target of [{ lat: 0.45, lon: 0.25 }, { lat: 0.25, lon: 0.45 }]) assertEqual(blendWindowFor(origin, target), null);
+  assert(blendWindowFor({ lat: 20, lon: 179.99 }, { lat: 20.002, lon: -179.99 }));
+});
+
+test('free mission: Issole can be viable nominally and exceed the dust return limit', async () => {
+  const { data, service } = await mission();
+  const target = service.scienceTargets()[0];
+  const route = await service.planFreeMission({ shelter: data.site.points.landing, target, targetId: target.id, task: 'photo' });
+  const options = service.defaultPlanOptions();
+  const evaluation = service.evaluateFreeMission(route, options).evaluation;
+  assert(evaluation.recommended);
+  assertEqual(evaluation.returnScenarios.fast.status, 'within');
+  assertEqual(evaluation.returnScenarios.dust.status, 'over');
+  assertClose(evaluation.returnScenarios.dust.marginMin, -(67.214 - 45), 0.002);
+  assert(Number.isFinite(evaluation.returnScenarios.dust.worst.lon));
+  const required = service.evaluateFreeMission(route, { ...options, returnPolicy: 'dust' }).evaluation;
+  assertEqual(required.closest.reason.code, 'returnOverLimit');
+});
+
+test('free mission: multi-stop Jezero itinerary preserves stops, time and contingency on export', async () => {
+  const { data, service } = await mission();
+  const target = service.scienceTargets()[0];
+  const draft = { landing: null, shelter: data.site.points.landing, target, targetId: target.id, task: 'photo', stationIds: ['sid', 'rochette'] };
+  const route = await service.planFreeMission(draft);
+  assert(!route.code, route.code);
+  assertEqual(route.stations.length, 3);
+  assertEqual(route.stations.map(({ name }) => name).join(' | '), 'Sid · Alfalfa | Rochette · Bellegarde | ' + target.name);
+  const planOptions = service.defaultPlanOptions();
+  const freeEvaluation = service.evaluateFreeMission(route, planOptions);
+  const evaluated = freeEvaluation.evaluation;
+  assertEqual((evaluated.recommended ?? evaluated.closest).workMin, 75);
+  const contingency = await service.prepareContingency('free', 1, {
+    detour: { legs: route.shapes, itinerary: route.itinerary, params: route.params }, home: route.shelter,
+  });
+  assertEqual(contingency.timeline.segments.filter(({ kind }) => kind === 'task').length, 3);
+  assertEqual(contingency.timeline.segments.find(({ kind }) => kind === 'task').stopName, 'Sid · Alfalfa');
+  const encoded = saveScenario(data, { draft, mode: 'free', freeRoute: route, freeEvaluation,
+    freeVariants: [{ key: 'extraFirst', route }], planOptions, paceKey: 'normal', pointA: null, pointB: null,
+    officialRes: 2, emergency: { routeId: '', distanceM: 0, marginView: 'off' } });
+  const restored = readScenario(data, JSON.parse(JSON.stringify(encoded)));
+  assertEqual(restored.draft.stationIds.join(','), 'sid,rochette');
+  assertEqual(restored.selectedItinerary, 'extraFirst');
+  assertEqual(encoded.result.stations.length, 3);
 });
 
 test('world: saved orbital drafts round-trip coordinates outside both Jezero regions', async () => {

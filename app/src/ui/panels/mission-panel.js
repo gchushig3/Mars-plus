@@ -83,7 +83,8 @@ export function createMissionPanel(el, { i18n, data, store, actions }) {
     if (v === currentValidation) return;
     currentValidation = v;
     validation.textContent = v
-      ? t('validation.text', { len: number(v.lengthInsideM), pct: number(v.blockedShare * 100, 1), cells: v.blockedCells, total: v.cellsInside, area: number(v.areaBlockedShare * 100, 1) })
+      ? (v.cellsInside ? t('validation.text', { len: number(v.lengthInsideM), pct: number(v.blockedShare * 100, 1),
+        cells: v.blockedCells, total: v.cellsInside, area: number(v.areaBlockedShare * 100, 1) }) : t('review.validationEmpty'))
       : t('validation.pending');
   }
 
