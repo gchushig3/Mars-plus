@@ -93,5 +93,27 @@ export function topographicPath(source, window, z, a, b, params) {
   // Endpoint heights are on their cells. Replace the centres or the snap offsets distort the first grades.
   coords[0] = first;
   coords[coords.length - 1] = last;
-  return { ...summarizeTerrain(coords), method: 'terrain' };
+  const outward = summarizeTerrain(coords);
+  const chainage = [0];
+  for (let i = 1; i < coords.length; i++) {
+    const [lon, lat] = coords[i], [lo, la] = coords[i - 1];
+    chainage.push(chainage[i - 1] + marsDistance({ lon: lo, lat: la }, { lon, lat }));
+  }
+  // Reuse the exact terrain window and its directional walking costs for early returns.
+  // The chosen position is a resolved waypoint on this path, including the true endpoints.
+  function returnFrom(fraction) {
+    if (!Number.isFinite(fraction)) return null;
+    const distance = Math.min(1, Math.max(0, fraction)) * outward.distanceM;
+    let i = chainage.findIndex(d => d >= distance);
+    if (i < 0) i = chainage.length - 1;
+    if (i > 0 && distance - chainage[i - 1] < chainage[i] - distance) i--;
+    if (i === 0) return { ...summarizeTerrain([first]), atM: 0, position: first };
+    const found = findPath(model, solved.path[i], start);
+    if (!found) return null;
+    const points = found.path.map(pointAt);
+    points[0] = coords[i];
+    points[points.length - 1] = first;
+    return { ...summarizeTerrain(points), atM: chainage[i], position: coords[i] };
+  }
+  return { ...outward, method: 'terrain', back: returnFrom(1), returnFrom };
 }

@@ -4,6 +4,26 @@ MARS+ empieza con **Elige una zona**. En el globo, abre **Capas de Marte** y alt
 
 Con **Abrir zona en el mapa**, el mapa se acerca al sector y muestra la fase **Define la caminata**. En Jezero aparecen los objetivos documentados y las capas locales de terreno, ciencia y candidatos de refugio o aterrizaje. En Gale y Arcadia, la imagen y el relieve o la pendiente muestran el recorte HiRISE si la capa correspondiente está activa. Selecciona el punto de partida y el destino con dos clics o escribe sus coordenadas. **Calcular recorrido** muestra distancia, fuente y resolución. **Perfil de elevación** sigue la ruta calculada.
 
+## Del planeta al terreno
+
+En **¿Qué quieres evaluar?** elige aterrizaje, base, investigación o regreso. El globo abre la capa correspondiente. Al tocar un punto obtienes su elevación, pendiente regional y unidad geológica. **Guardar como punto de comparación** permite contrastar dos lugares con la misma malla de referencia. En Jezero, abrir la zona desde aterrizaje o base activa las huellas candidatas del filtro local. Una base tripulada requeriría estudios específicos de suelo, hielo accesible, energía y comunicaciones. [NASA · zonas de exploración humana](https://ntrs.nasa.gov/citations/20160001040) · [NASA · cartografía SWIM](https://www.nasa.gov/solar-system/planets/mars/nasa-is-locating-ice-on-mars-with-this-new-map/)
+
+| Lectura | Interpretación |
+| --- | --- |
+| Vista | Distancia horizontal por píxel de pantalla en el centro. Depende de la cámara y, en la vista plana, de la latitud. |
+| Capa | Paso norte-sur de la imagen o malla visible en el centro. Al alcanzar el detalle de origen, aumentar el zoom amplía el mismo terreno. |
+| Cuadrícula del recorrido | Paso del modelo de elevación empleado para trazar la ruta. Aparece junto al resultado y puede diferir de la imagen de fondo. |
+
+La óptica cambia del mosaico Viking en color a imágenes CTX en gris. CTX V01 cubre el 99,5 % de Marte entre 88° S y 88° N y su producto está muestreado a 5 m/píxel. MARS+ solicita la vecindad visible y conserva Viking cuando el servicio no entrega una tesela. Una tesela recibida puede contener huecos propios del mosaico. Geología y polvo mantienen su escala documental al ampliar. [Caltech · mosaico CTX V01 y trazabilidad](https://murray-lab.caltech.edu/CTX/)
+
+El relieve y la pendiente cambian de MOLA general al DEM combinado MOLA/HRSC v2, con cuadrícula de origen de 200 m. El servidor publica diferentes niveles de detalle. El lector interpola el centro entre cuatro vértices válidos y calcula la pendiente con diferencias de altura este-oeste y norte-sur. La visualización de detalle se limita a latitudes menores de 88° en valor absoluto. El color del relieve incluye sombreado ilustrativo. La ficha del punto conserva la cuadrícula regional MOLA para comparar lugares con una base común. [USGS, NASA y ESA · servicio de elevación](https://astro.arcgis.com/arcgis/rest/services/OnMars/MDEM200M/ImageServer)
+
+## Regreso desde el camino
+
+En un recorrido orbital resuelto sobre terreno, la vuelta al refugio se calcula con otra búsqueda sobre el mismo modelo, invirtiendo origen y destino. Para probar una interrupción, mueve **Posición en la ida** y pulsa **Calcular regreso desde aquí**. El marcador indica el vértice más cercano por distancia recorrida. La ficha muestra su distancia efectiva desde la salida y el trayecto calculado hasta el refugio. En recorridos de referencia, la aplicación solo informa la distancia geométrica de ida y vuelta.
+
+En Jezero, la simulación local añade obstáculos y escenarios históricos de polvo y partículas solares. En otras zonas, la vuelta por relieve permite comparar distancias sin estimar el efecto sanitario de una alerta. El principio de reservar capacidad para volver se inspira en la planificación lunar. Los umbrales y velocidades del proyecto corresponden a sus propios escenarios. [NASA · planificación de caminatas de Artemis](https://ntrs.nasa.gov/citations/20250006988)
+
 ## Comparación de sectores y recorridos
 
 **Comparar datos de las zonas** muestra la cobertura, la resolución, la procedencia y el tipo de análisis disponible. Al elegir origen y destino, el planificador actualiza la cobertura indicada en cada punto. La huella de datos se mantiene visible en el mapa del sector.
@@ -22,7 +42,7 @@ El resultado muestra el margen normal y el de polvo como la diferencia entre el 
 
 Fuentes de este orden de trabajo. [NASA LaRC · MarsGIS](https://software.nasa.gov/software/LAR-19183-1) · [NASA · desarrollo de EVA para Artemis](https://ntrs.nasa.gov/citations/20250006063) · [NASA · productos operativos y regreso de EVA](https://ntrs.nasa.gov/citations/20240002135)
 
-La pendiente orbital deriva del DEM MOLA a 16 píxeles por grado (~3,7 km en el ecuador). Se calcula con diferencias centrales, corrigiendo el espaciamiento este-oeste por latitud. La imagen conserva el máximo de cada bloque de 3 × 3 celdas y marca las latitudes mayores de 88° con el color de falta de datos. Los intervalos de la leyenda son de visualización. La cartografía geológica global de USGS está a escala 1:20 000 000. Ambos productos sirven para reconocer grandes rasgos. Las estimaciones de obstáculos y regreso requieren cobertura detallada. [NASA PDS · MOLA](https://pds-geosciences.wustl.edu/missions/mgs/megdr.html) · [USGS · geología global](https://pubs.usgs.gov/sim/3292/)
+La vista general de pendiente orbital deriva del DEM MOLA a 16 píxeles por grado (~3,7 km en el ecuador). Se calcula con diferencias centrales, corrigiendo el espaciamiento este-oeste por latitud. La imagen conserva el máximo de cada bloque de 3 × 3 celdas y marca las latitudes mayores de 88° con el color de falta de datos. Los intervalos de la leyenda son de visualización. La cartografía geológica global de USGS está a escala 1:20 000 000. Ambos productos sirven para reconocer grandes rasgos. Las estimaciones de obstáculos y regreso requieren cobertura detallada. [NASA PDS · MOLA](https://pds-geosciences.wustl.edu/missions/mgs/megdr.html) · [USGS · geología global](https://pubs.usgs.gov/sim/3292/)
 
 La selección de un sitio tripulado también depende de la nave, comunicaciones, iluminación y operaciones de superficie. Los candidatos cartográficos de Jezero filtran terreno en ventanas locales y se interpretan como sitios para revisar. [NASA · criterios publicados para regiones candidatas de Artemis](https://www.nasa.gov/news-release/nasa-provides-update-on-artemis-iii-moon-landing-regions/)
 

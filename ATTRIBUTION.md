@@ -6,6 +6,9 @@
 | HiRISE imagery (Mars Trek tiles and USGS orthomosaic) | NASA/JPL-Caltech/University of Arizona; mosaics by USGS Astrogeology | NASA/USGS public domain; credit requested |
 | HiRISE DTM mosaic (Mars 2020 TRN) | USGS Astrogeology / NASA | Public domain (USGS) |
 | CRISM CAR, scene FRT00005C5E, 2007-05-19 | NASA/MRO, CRISM Science Team led by JHU/APL, Murchie and Hash, NASA PDS Geosciences, [MTRDR archive](https://doi.org/10.17189/2bd6-cs64) | Public PDS data |
+| Global CTX Mosaic V01 | NASA/JPL/MSSS and Dickson et al., Caltech Murray Lab, streamed by Esri | [Caltech terms and mosaic description](https://murray-lab.caltech.edu/CTX/) |
+| Global MOLA/HRSC blended DEM v2 (relief and derived slope) | USGS, NASA MGS/MOLA, ESA Mars Express/HRSC, streamed by Esri | [Elevation service and product metadata](https://astro.arcgis.com/arcgis/rest/services/OnMars/MDEM200M/ImageServer) |
+| LERC JavaScript decoder 3.0.0 | Esri and contributors | [Apache License 2.0](app/assets/vendor/lerc/LICENSE), [source](https://github.com/Esri/lerc) |
 | CTX and THEMIS tiles | NASA/JPL/MSSS; NASA/JPL/Arizona State University, via Mars Trek | NASA public domain; credit requested |
 | MEDA derived data | NASA/JPL-Caltech, CAB (INTA-CSIC), MEDA team; NASA PDS Atmospheres | PDS public data |
 | RAD RDR | NASA/JPL-Caltech/SwRI; NASA PDS PPI | PDS public data |

@@ -157,6 +157,18 @@ export function createOrbitalPlanner(regions, params, base = 'data/world/', atla
   const matchRegion = (p, q = p) => Object.entries(regions).find(([, e]) => inBounds(p, e.bounds) && inBounds(q, e.bounds));
 
   return {
+    async surveyPoint(p) {
+      const grid = await molaModel();
+      const r = Math.min(grid.height - 1, Math.max(0, Math.floor((90 - p.lat) / grid.dy)));
+      const c = Math.floor((wrapMarsLongitude(p.lon) + 180) / grid.dx);
+      const [height, east, west, north, south] = await grid.readSamples([[r,c], [r,c+1], [r,c-1], [r-1,c], [r+1,c]]);
+      const spacing = 3396190 * Math.PI / 180 * grid.dy;
+      const lat = 90 - (r + .5) * grid.dy;
+      const slope = Math.atan(Math.hypot((east - west) / (2 * spacing * Math.cos(lat * Math.PI / 180)),
+        (north - south) / (2 * spacing))) * 180 / Math.PI;
+      return { elevationM: Number.isFinite(height) ? height : null,
+        slopeDeg: Math.abs(lat) <= 88 && [height, slope].every(Number.isFinite) ? slope : null };
+    },
     async plan(a, b) {
       const reasons = [];
       const scene = matchRegion(a, b);

@@ -1,7 +1,7 @@
 // AI-assisted (Claude; changes with Cursor, used by Henry). Reviewed by the MARS+ team.
 // MapView implementation with Leaflet (global L, loaded from CDN with SRI in index.html).
 // Geographic CRS (EPSG:4326 scheme) matches the Mars Trek tiling, so lon/lat are used directly.
-import { trekTileUrl, TREK_ATTRIBUTION, TREK_MAX_NATIVE_ZOOM } from './mars-trek-layers.js';
+import { globalCtxLayer, globalTerrainLayer, trackCenterTile, trekTileUrl, TREK_ATTRIBUTION, TREK_MAX_NATIVE_ZOOM } from './mars-trek-layers.js';
 import { longitudeNear } from '../../domain/routing/mars-route.js';
 import { nearestIndex } from '../../domain/routing/profile.js';
 import { fmtHour } from '../../shared/format.js';
@@ -84,6 +84,10 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
           { pane: 'world', opacity: 0.7 }).addTo(world);
         L.imageOverlay(file, [[-90, -180 + offset], [90, 180 + offset]], options).addTo(world);
       }
+      if (name === 'relief' || name === 'slope') {
+        const layer = globalTerrainLayer(L, 'globalCtx', name).addTo(world);
+        globalTerrain[name] = trackCenterTile(layer, 512, 8, updateScale);
+      }
     }
     worldBase = name;
     for (const [key, layer] of Object.entries(worldLayers)) {
@@ -91,7 +95,10 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
     }
     if (!map.hasLayer(world)) world.addTo(map);
   }
+  const globalTerrain = {};
+  map.createPane('globalCtx').style.zIndex = 145;
   setWorldBase('image');
+  const globalCtx = globalCtxLayer(L, 'globalCtx').addTo(worldLayers.image);
 
   // Panes: CTX underlay < local backup image < Trek base tiles < overlays.
   // Only HiRISE 25 cm is shown as a base: it is the only imagery fine enough to see what the crew
@@ -119,7 +126,7 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
   const localImagery = [ctx, backup, base.hirise];
   const regionalDetails = Object.values(regions).map((entry) => {
     const options = { pane: 'atlas', interactive: false, attribution: entry.credit };
-    return { bounds: L.latLngBounds(entry.bounds),
+    return { pitch: entry.overviewM[1], bounds: L.latLngBounds(entry.bounds),
       image: L.imageOverlay('data/atlas/' + entry.files.ortho.file, entry.bounds, options),
       relief: L.imageOverlay('data/atlas/' + entry.files.relief.file, entry.bounds, options),
       slope: L.imageOverlay('data/atlas/' + entry.files.slope.file, entry.bounds, options) };
@@ -470,6 +477,37 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
   notice.addTo(map);
   const noticeEl = notice.getContainer();
   noticeEl.hidden = true;
+  const scale = L.control({ position: 'bottomright' });
+  scale.onAdd = () => L.DomUtil.create('div', 'local-scale');
+  scale.addTo(map);
+  const pitchGlobal = trackCenterTile(globalCtx, 512, 13, updateScale);
+  const pitchCtx = trackCenterTile(ctx, 256, TREK_MAX_NATIVE_ZOOM.ctx, updateScale);
+  const pitchHi = trackCenterTile(base.hirise, 256, TREK_MAX_NATIVE_ZOOM.hirise, updateScale);
+  function updateScale() {
+    const center = map.getCenter().wrap();
+    const screen = 59274.7 * 180 / (256 * 2 ** map.getZoom()) * Math.abs(Math.cos(center.lat * Math.PI / 180));
+    const spanM = 59274.7 * 360;
+    let name = { image: 'Viking', slope: 'MOLA', relief: 'MOLA', geology: 'USGS' }[worldBase];
+    let pitch = spanM / (['image', 'geology'].includes(worldBase) ? 4096 : 1920);
+    const terrainPitch = globalTerrain[worldBase]?.(map);
+    if (terrainPitch) { name = 'MOLA/HRSC'; pitch = Math.max(200, terrainPitch); }
+    if (worldBase === 'image') {
+      const g = pitchGlobal(map), c = pitchCtx(map), hi = pitchHi(map);
+      const local = map.hasLayer(backup) && backup.getBounds().contains(center) && backup.getElement()?.naturalWidth;
+      if (hi) { name = 'HiRISE'; pitch = Math.max(0.25, hi); }
+      else if (local) { name = 'HiRISE'; pitch = data.terrainMeta.resM; }
+      else if (c || g) { name = 'CTX'; pitch = c ? Math.max(6, c) : Math.max(5, g); }
+    }
+    const region = regionalDetails.find(r => r[worldBase] && r.bounds.contains(center) && map.hasLayer(r[worldBase]) && r[worldBase].getElement()?.naturalWidth);
+    if (region || (currentAtlas && L.latLngBounds(currentAtlas.bounds).contains(center))) {
+      name = 'HiRISE'; pitch = region?.pitch ?? currentAtlas.overviewM[1];
+    }
+    const fmt = m => (m >= 1000 ? m / 1000 : m).toLocaleString(document.documentElement.lang, { maximumFractionDigits: 1 }) + (m >= 1000 ? ' km' : ' m');
+    scale.getContainer().textContent = lastT('explore.localScale', { screen: fmt(screen), name, grid: fmt(pitch) });
+  }
+  map.on('zoomend moveend', updateScale);
+  backup.on('load', updateScale);
+  for (const region of regionalDetails) for (const layer of [region.image, region.relief, region.slope]) layer.on('load', updateScale);
   let consecutiveErrors = 0; // reset by any successful tile, so a later outage is still detected
   const refreshNotice = () => { noticeEl.hidden = consecutiveErrors < 3 || worldBase !== 'image' || !map.getBounds().intersects(pilotBounds) || map.getZoom() < 11; noticeEl.textContent = lastT('map.trekDown'); };
   map.on('moveend', refreshNotice);
@@ -482,6 +520,7 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
     /** Rebuilds texts that depend on the language. */
     setLabels(t) {
       lastT = t;
+      updateScale();
       container.setAttribute('aria-label', t('map.label'));
       legendEl.setAttribute('aria-label', t('map.legend'));
       refreshNotice();
@@ -606,6 +645,7 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
       if (currentAtlas !== entry) map.fitBounds(entry.bounds, { padding: [18, 18], animate: false });
       currentAtlas = entry;
       refreshBaseDetails();
+      updateScale();
     },
     setExampleVisible(show) {
       if (show) layers.official.addTo(map);
@@ -613,6 +653,10 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
         layers.official.remove();
         layers.water.remove();
       }
+    },
+    showCandidateIntent(intent) {
+      if (intent === 'landing') layers.landingCandidates.addTo(map);
+      if (intent === 'base') layers.shelterCandidates.addTo(map);
     },
     setSiteCandidates(result, onPick) {
       if (!result?.ok) return;
@@ -668,16 +712,23 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
         ['free-back', 'free.legend.back', route?.back?.coords, '#efad62', '6 5'],
         ['free-transfer', 'free.legend.transfer', route?.transfer?.stats?.coords, '#d0a8ee', '2 6'],
         ['orbital', orbital?.method === 'terrain' ? 'world.terrainLine' : 'world.referenceLine',
-          orbital?.coords, '#f9d379', orbital?.method === 'terrain' ? null : '7 7']];
+          orbital?.coords, '#f9d379', orbital?.method === 'terrain' ? null : '7 7'],
+        ['orbital-back', 'free.legend.back', orbital?.back?.coords, '#8bd3f5', '8 6'],
+        ['orbital-early', 'explore.early', orbital?.diversion?.coords, '#ebe0ff', '2 5']];
       for (const [id, label, coords, color, dash, name] of lines) {
         if (!coords || coords.length < 2) continue;
-        shapes.push({ id, label, coords, name, orbital: id === 'orbital' });
+        shapes.push({ id, label, coords, name, orbital: id.startsWith('orbital') });
         freeKeys.push([label, lineKey(color, Boolean(dash)), { name }]);
-        for (const offset of id === 'orbital' ? [-360, 0, 360] : [0]) {
+        for (const offset of id.startsWith('orbital') ? [-360, 0, 360] : [0]) {
           const path = coords.map(([lon, lat]) => [lat, lon + offset]);
-          L.polyline(path, { color: '#17120f', opacity: 0.7, weight: 9, interactive: false }).addTo(layers.free);
+          if (!id.startsWith('orbital-')) L.polyline(path, { color: '#17120f', opacity: 0.7, weight: 9, interactive: false }).addTo(layers.free);
           trackProfileHover(L.polyline(path, { color, weight: 5, dashArray: dash }), id).addTo(layers.free);
         }
+      }
+      if (orbital?.diversion) {
+        const [lon, lat] = orbital.diversion.position;
+        for (const offset of [-360, 0, 360]) L.circleMarker([lat, lon + offset], {
+          radius: 7, color: '#efe3ff', weight: 2, fillColor: '#5b3970', fillOpacity: 1 }).bindTooltip(lastT('explore.early')).addTo(draftMarkers);
       }
       if (multi) {
         route.stations.forEach(({ name, workspace }, index) => {
@@ -777,6 +828,7 @@ export function createLeafletMapView(container, { data, assetUrl, regions = {} }
     setWorldBase(name) {
       if (name !== worldBase) setWorldBase(name);
       refreshBaseDetails();
+      updateScale();
       refreshNotice();
     },
     invalidate() { map.invalidateSize(); },

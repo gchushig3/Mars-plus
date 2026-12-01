@@ -331,4 +331,5 @@ table.data th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .atlas-range { display: flex; justify-content: space-between; color: var(--muted); font-variant-numeric: tabular-nums; }
 .atlas-gradient { height: 8px; border-radius: 5px; margin-top: 0.65rem; background: linear-gradient(90deg, #2d3943, #446a70, #969170, #d29d5f, #f7dcae); }
 .atlas-legend li i { display: inline-block; width: 0.85rem; height: 0.85rem; vertical-align: middle; margin-right: 0.5rem; border-radius: 2px; }
+.leaflet-control.local-scale { max-width: min(27rem, 80vw); padding: .25rem .5rem; border-radius: .35rem; color: #fff4e4; background: #201814ec; font: 500 .75rem/1.4 "IBM Plex Sans", sans-serif; pointer-events: none; }
 .atlas-sources { overflow-wrap: anywhere; }

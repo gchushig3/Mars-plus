@@ -20,7 +20,7 @@ import { createWeatherPanel, createRadiationPanel } from './ui/panels/conditions
 import { createGeologyPanel, createAssumptionsPanel, createSourcesPanel } from './ui/panels/info-panels.js';
 import { createSummaryBar } from './ui/panels/summary-bar.js';
 import { createWelcome } from './ui/panels/welcome.js';
-import { createWebGLGlobe, isWebGL2Supported } from './infrastructure/globe/webgl-globe.js';
+import { geologicUnitAt, createWebGLGlobe, isWebGL2Supported } from './infrastructure/globe/webgl-globe.js';
 import { createGlobeView } from './ui/views/globe-view.js';
 import { createDustMaps } from './application/dust-maps.js';
 import { createContingencyPanel } from './ui/panels/contingency-panel.js';
@@ -52,7 +52,7 @@ async function main() {
   // --- GLOBE first (state GLOBE) when WebGL2 is available; "?view=local" opens the EVA map directly ---
   const globeRoot = document.getElementById('globe-view');
   const viewToggle = document.getElementById('view-toggle');
-  let globe = null, globeView = null, store = null, openSurveyArea;
+  let globe = null, globeView = null, store = null, openSurveyArea, probeArea;
   const openLocal = new URLSearchParams(location.search).get('view') === 'local';
   const flatDust = new URLSearchParams(location.search).get('dust') === 'flat';
   const openDust = new URLSearchParams(location.search).get('layer') === 'dust';
@@ -70,7 +70,10 @@ async function main() {
         createFlatMap: createDustFlatMap,
       });
       globeView = createGlobeView(globeRoot, { i18n, assetBase: 'assets/globe/', dustMaps, meta,
-        onOpenArea: (area) => openSurveyArea?.(area), preferFlat: flatDust || !webgl });
+        onProbe: async point => {
+          const [terrain, geology] = await Promise.allSettled([probeArea?.(point), geologicUnitAt(point, 'assets/globe/', meta.geology)]);
+          return { ...terrain.value, unit: geology.value };
+        }, onOpenArea: (area) => openSurveyArea?.(area), preferFlat: flatDust || !webgl });
       if (webgl && !flatDust) {
         globe = createWebGLGlobe(globeView.canvas, { assetBase: 'assets/globe/', meta, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
         globe.start().then(() => {
@@ -114,6 +117,7 @@ async function main() {
 
   const regions = await atlasReady;
   const orbitalPlanner = createOrbitalPlanner(regions, data.params);
+  probeArea = orbitalPlanner.surveyPoint;
   const boundsOf = ({ bounds: { south, west, north, east } }) => [[south, west], [north, east]];
   const activeBounds = boundsOf(data.terrainMeta);
   const isDetailed = (p) => inBounds(p, activeBounds);
@@ -233,7 +237,7 @@ async function main() {
       const { surveyChoice } = store.get();
       if (surveyChoice) actions.openSurvey(surveyChoice);
     },
-    openSurvey({ key, point, base }) {
+    openSurvey({ key, point, base, intent }) {
       const area = surveySite(key) ? { key, point } : { ...areaForPoint(point), labelKey: key };
       if (!area.point) return;
       const { surveyArea: previous, worldBase } = store.get();
@@ -244,6 +248,7 @@ async function main() {
       store.set({ view: 'local', atlasRegion: null, surveyArea: area, surveyChoice: area, worldBase: base ?? worldBase, pick: null });
       if (area.key) map.fitRegion(surveySite(area.key).bounds);
       else map.focusArea(area.point);
+      if (area.key === 'jezero') map.showCandidateIntent(intent);
       document.getElementById('map').focus({ preventScroll: true });
     },
     reviewSurvey() {
@@ -309,9 +314,15 @@ async function main() {
       map.fitPilot();
       actions.runFree();
     },
+    compareOrbitalReturn(percent) {
+      const { orbitalRoute } = store.get();
+      if (!orbitalRoute?.returnFrom) return;
+      const diversion = orbitalRoute.returnFrom(percent / 100);
+      store.set({ orbitalRoute: { ...orbitalRoute, diversion, returnPercent: percent } });
+    },
     fitFreeResult() {
       const { orbitalRoute, freeRoute } = store.get();
-      map.fitRoute(orbitalRoute?.coords ?? freeRoute?.out?.coords);
+      map.fitRoute(orbitalRoute ? orbitalRoute.coords.concat(orbitalRoute.back?.coords ?? [], orbitalRoute.diversion?.coords ?? []) : freeRoute?.out?.coords);
       if (matchMedia('(max-width: 900px)').matches) document.getElementById('map').scrollIntoView({ block: 'start' });
     },
     showWorstReturn(policy, worst) {
@@ -320,7 +331,7 @@ async function main() {
       actions.setEmergency({ marginView: policy, distanceM: Math.round(worst.distanceM) });
       document.getElementById('panel-emergency').scrollIntoView({ block: 'start' });
     },
-    async runFree(preferredVariant = null) {
+    async runFree(preferredVariant = null, returnPercent = null) {
       const { draft } = store.get();
       if (!draft.shelter || !draft.target) return;
       const seq = ++freeSeq;
@@ -343,8 +354,12 @@ async function main() {
           }
           const orbitalRoute = await orbitalPlanner.plan(draft.shelter, draft.target);
           if (seq === freeSeq) {
+            if (returnPercent !== null && orbitalRoute.returnFrom) {
+              orbitalRoute.diversion = orbitalRoute.returnFrom(returnPercent / 100);
+              orbitalRoute.returnPercent = returnPercent;
+            }
             store.set({ freeStatus: 'orbital', orbitalRoute });
-            if (store.get().mode === 'free' && !store.get().atlasRegion) map.fitRoute(orbitalRoute.coords);
+            if (store.get().mode === 'free' && !store.get().atlasRegion) map.fitRoute(orbitalRoute.coords.concat(orbitalRoute.back?.coords ?? []));
           }
           return;
         }
@@ -432,7 +447,7 @@ async function main() {
         emergency: { ...previous.emergency, routeId: i.routeId, distanceM: i.distanceM, marginView: i.marginView, result: null } });
       actions.setOption({ ...imported.options, paceFactor: data.params.pace[imported.paceKey] });
       if (i.pointA && i.pointB) computeIfReady();
-      if (imported.freeCalculated && imported.mode === 'free') actions.runFree(imported.selectedItinerary);
+      if (imported.freeCalculated && imported.mode === 'free') actions.runFree(imported.selectedItinerary, imported.returnPercent);
       refreshEmergencyReturn();
     },
     showAlternatives: (visible) => store.set((s) => ({ comparison: { ...s.comparison, visible } })),
@@ -819,7 +834,7 @@ async function main() {
   map.setExampleVisible(store.get().mode === 'example');
   if (initialMode === 'free') {
     map.showFreeMission(store.get().draft, null);
-    if (pendingRoute || saved?.freeCalculated) actions.runFree(pendingRoute ? null : saved.selectedItinerary);
+    if (pendingRoute || saved?.freeCalculated) actions.runFree(pendingRoute ? null : saved.selectedItinerary, pendingRoute ? null : saved.returnPercent);
   }
   service.siteCandidates().then((value) => store.set({ siteCandidates: value })).catch((error) => console.error(error));
   last = store.get();

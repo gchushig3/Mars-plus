@@ -240,6 +240,14 @@ test('world: actual MOLA data produce a terrain route and a long-distance refere
   const route = await planner.plan(a, b);
   assertEqual(route.sourceId, 'mola');
   assertEqual(route.method, 'terrain');
+  const regional = await planner.surveyPoint(a);
+  assert(Number.isFinite(regional.elevationM) && regional.slopeDeg >= 0);
+  assert((await planner.surveyPoint({ lon: 179, lat: 89.9 })).slopeDeg === null);
+  assert(route.back && Math.abs(route.back.coords[0][0] - b.lon) < 1e-9 && route.back.coords.at(-1)[0] === a.lon);
+  assert(route.returnFrom(0).distanceM === 0 && route.returnFrom(1).distanceM === route.back.distanceM);
+  const early = route.returnFrom(0.5);
+  assert(early.atM > 0 && early.atM < route.distanceM && early.distanceM > 0);
+  assert(early.coords[0][0] === early.position[0] && early.coords.at(-1)[1] === a.lat);
   assert(route.reasons.includes('blendDistance'));
   assert(route.distanceM >= marsDistance(a, b) - 0.001);
   assert(route.coords.every(([, , z]) => Number.isFinite(z)));
@@ -337,12 +345,14 @@ test('world: saved orbital drafts round-trip coordinates outside both Jezero reg
   const { data, service } = await mission();
   const draft = { shelter: { lon: 179.4, lat: 16 }, target: { lon: -179.75, lat: -3 }, landing: null, task: 'photo', targetId: null };
   const surveyArea = { point: { lon: -179.85, lat: 15 } };
-  const saved = saveScenario(data, { draft, surveyArea, mode: 'free', orbitalRoute: { method: 'terrain' },
+  const saved = saveScenario(data, { draft, surveyArea, mode: 'free', orbitalRoute: { method: 'terrain', returnPercent: 45,
+      diversion: { atM: 800, distanceM: 780, position: [179.4, 16] } },
     paceKey: 'normal', planOptions: service.evaluate(service.defaultPlanOptions()).evaluation.options,
     pointA: null, pointB: null, officialRes: 2, emergency: { routeId: '', distanceM: 0, marginView: 'off' } });
   const restored = readScenario(data, saved);
   assertEqual(restored.draft.target.lon, -179.75);
   assertEqual(restored.draft.shelter.lat, 16);
   assertEqual(restored.surveyPoint.lon, -179.85);
+  assertEqual(restored.returnPercent, 45);
   assertEqual(restored.freeCalculated, true);
 });

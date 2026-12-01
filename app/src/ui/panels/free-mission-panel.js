@@ -144,6 +144,23 @@ export function createFreeMissionPanel(el, { i18n, data, actions, surveySites, i
         reasons?.length ? h('ul', { class: 'note terrain-reasons' }, reasons.map((reason) =>
           h('li', {}, t(`review.terrain.${reason}`)))) : null,
         h('button', { class: 'btn', type: 'button', onclick: actions.fitFreeResult }, t('world.viewRoute'))));
+      if (orbitalRoute.back) {
+        const km = m => format(m / 1000, 2);
+        const back = orbitalRoute.back;
+        const percent = orbitalRoute.returnPercent ?? 50;
+        const marker = h('output', {}, percent + '%');
+        const progress = h('input', { type: 'range', min: 0, max: 100, step: 1, value: percent,
+          oninput: e => { marker.value = e.target.value + '%'; } });
+        const diversion = orbitalRoute.diversion;
+        output.append(h('section', { class: 'return-review' }, h('h3', {}, t('explore.round')),
+          h('p', {}, t('explore.distances', { out: km(distanceM), back: km(back.distanceM), total: km(distanceM + back.distanceM) })),
+          h('p', { class: 'note' }, t('explore.returnLimit')),
+          h('label', { class: 'field' }, t('explore.progress'), progress, marker),
+          h('button', { class: 'btn', type: 'button', onclick: () => actions.compareOrbitalReturn(Number(progress.value)) }, t('explore.testReturn')),
+          diversion ? h('p', {}, t('explore.returnResult', { at: km(diversion.atM), distance: km(diversion.distanceM) })) : null));
+      } else {
+        output.append(h('p', { class: 'note' }, t('explore.referenceReturn', { km: format(2 * distanceM / 1000, 2) })));
+      }
       return;
     }
     if (!route) {

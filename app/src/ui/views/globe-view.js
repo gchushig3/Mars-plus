@@ -19,12 +19,14 @@ const PLACES = {
 const MAP_BASES = { viking: 'image', mola: 'relief', geology: 'geology', slope: 'slope', dust: 'image' };
 const SLOPE_LEGEND = [['< 5°', '#79d5a1'], ['5–<10°', '#efc864'], ['10–<20°', '#f29654'], ['≥ 20°', '#b14941']];
 
-export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenArea, preferFlat = false }) {
+export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenArea, onProbe, preferFlat = false }) {
   const { t } = i18n;
   let globe = null, activeLayer = 'viking', layerError = null, lastUnit;
   let dustProduct = 'climatology', dustBin = 5, flat = false, flatMap = null, paintRequest = 0;
   let surveySites = [], selection = null, surveyReady = false, layerRequest = 0;
   const siteButtons = [];
+  const intents = { landing: 'slope', base: 'mola', science: 'geology', conditions: 'dust' };
+  let intent = '', pinned = null;
   const el = {};
 
   // --- static skeleton (created once; texts refreshed by setTexts) ---
@@ -38,21 +40,36 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
   el.selectionMark = h('span', { class: 'g-selection-mark', hidden: true, 'aria-hidden': 'true' });
   el.surveyTitle = h('h2', { id: 'globe-survey-title' });
   el.surveyGuide = h('p', { class: 'g-survey-guide' });
+  el.intent = h('select', { onchange: () => {
+    intent = el.intent.value;
+    renderIntent();
+    if (intent) selectLayer(intents[intent]);
+  } });
+  el.intentNote = h('p', { class: 'g-intent-note', hidden: true });
+  el.intentLink = h('a', { target: '_blank', rel: 'noopener' });
   el.surveyName = h('strong', {});
   el.surveyInfo = h('div', {});
   el.surveyCompare = h('div', {});
-  el.surveySelected = h('div', { class: 'g-survey-selected', 'aria-live': 'polite', hidden: true }, el.surveyName, el.surveyInfo);
+  el.pointUnit = h('p', { class: 'g-point-unit', hidden: true });
+  el.pointTerrain = h('p', { class: 'g-point-terrain' });
+  el.surveySelected = h('div', { class: 'g-survey-selected', 'aria-live': 'polite', hidden: true }, el.surveyName, el.pointTerrain, el.pointUnit, el.surveyInfo);
+  el.pin = h('button', { type: 'button', class: 'btn', onclick: () => {
+    pinned = pinned ? null : selection;
+    renderSelection();
+  } });
+  el.comparison = h('p', { class: 'g-point-terrain', hidden: true });
+  el.surveySelected.append(el.pin, el.comparison);
   el.surveyLens = h('button', { type: 'button', class: 'btn', onclick: () => selectPoint(flat ? flatMap.center() : globe?.camera) });
   el.surveyOpen = h('button', { type: 'button', class: 'btn btn-primary', disabled: true, onclick: openSelected });
   el.surveyAvailability = h('p', { class: 'note', role: 'status', hidden: true });
   el.survey = h('section', { class: 'g-survey', 'aria-labelledby': 'globe-survey-title' },
-    el.surveyTitle, el.surveyGuide, el.surveySelected, h('div', { class: 'g-survey-buttons' }, el.surveyLens, el.surveyOpen),
+    el.surveyTitle, el.surveyGuide, el.intent, el.intentNote, el.surveySelected, h('div', { class: 'g-survey-buttons' }, el.surveyLens, el.surveyOpen),
     el.surveyAvailability, el.surveyCompare);
   el.placesToggle = h('button', { type: 'button', class: 'g-round', 'aria-expanded': 'false', 'aria-controls': 'g-places', onclick: () => showPlaces(el.places.hidden) }, h('span', { class: 'g-place-icon', 'aria-hidden': 'true' }));
   el.placesTitle = h('h3', { id: 'g-places-title' });
   el.placeButtons = Object.keys(PLACES).map((key) => h('button', { type: 'button', 'data-place': key, 'aria-pressed': 'false', onclick: () => goToPlace(key) }, h('span', {}), h('small', {})));
   el.places = h('nav', { id: 'g-places', class: 'g-destinations', 'aria-labelledby': 'g-places-title', hidden: true }, el.placesTitle, ...el.placeButtons);
-  el.reset = h('button', { type: 'button', class: 'g-round', onclick: () => { showPlaces(false); showLayers(false); selectPoint(null); if (flat) flatMap.reset(); else globe?.reset(); } }, h('span', { class: 'g-globe-icon', 'aria-hidden': 'true' }));
+  el.reset = h('button', { type: 'button', class: 'g-round', onclick: () => { showPlaces(false); showLayers(false); selectPoint(null); pinned = null; if (flat) flatMap.reset(); else globe?.reset(); } }, h('span', { class: 'g-globe-icon', 'aria-hidden': 'true' }));
   el.zoomOut = h('button', { type: 'button', onclick: () => (flat ? flatMap : globe)?.zoom(1.39) }, h('span', { class: 'g-zoom-icon', 'aria-hidden': 'true' }));
   el.zoomIn = h('button', { type: 'button', onclick: () => (flat ? flatMap : globe)?.zoom(0.72) }, h('span', { class: 'g-zoom-icon plus', 'aria-hidden': 'true' }));
   el.controls = h('div', { class: 'g-controls', role: 'group' }, h('div', { class: 'g-place-switcher' }, el.placesToggle, el.places), el.reset, h('div', { class: 'g-zoom', role: 'group' }, el.zoomOut, el.zoomIn));
@@ -74,11 +91,12 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
   el.team = h('span', { class: 'g-team-credit' });
   el.scaleText = h('output', {});
   el.scaleBar = h('span', { class: 'g-scale-bar', 'aria-hidden': 'true' });
+  el.resolution = h('span', { class: 'g-resolution' });
   el.coords = h('output', {});
   el.detail = h('output', { class: 'g-detail', hidden: true });
   el.footer = h('footer', { class: 'g-footer' },
     h('div', { class: 'g-credit' }, h('div', { class: 'g-layer-credit' }, el.source, el.credit), el.sky, el.team),
-    h('div', { class: 'g-position' }, h('div', { class: 'g-scale' }, el.scaleText, el.scaleBar), h('div', { class: 'g-readout' }, el.coords, el.detail)));
+    h('div', { class: 'g-position' }, h('div', { class: 'g-scale' }, el.scaleText, el.scaleBar), h('div', { class: 'g-readout' }, el.coords, el.detail, el.resolution)));
   root.append(el.stage, el.footer);
   root.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
@@ -98,7 +116,25 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
     },
   }[key]);
 
+  function renderIntent() {
+    el.intentNote.hidden = !intent;
+    if (!intent) return;
+    el.intentLink.href = {
+      landing: 'https://ntrs.nasa.gov/citations/20160001040',
+      base: 'https://www.nasa.gov/centers-and-facilities/jpl/where-should-future-astronauts-land-on-mars-follow-the-water/',
+      science: 'https://pubs.usgs.gov/sim/3292/',
+      conditions: 'https://ntrs.nasa.gov/citations/20250006988',
+    }[intent];
+    el.intentLink.textContent = t('explore.source');
+    el.intentNote.replaceChildren(t(`explore.hint.${intent}`) + ' ', el.intentLink);
+  }
+
   function setTexts() {
+    el.intent.setAttribute('aria-label', t('explore.intent'));
+    el.intent.replaceChildren(...['', ...Object.keys(intents)].map(key =>
+      h('option', { value: key }, t(key ? 'explore.intent.' + key : 'explore.intent'))));
+    el.intent.value = intent;
+    renderIntent();
     root.setAttribute('aria-label', t('globe.region'));
     el.canvas.setAttribute('aria-label', t('globe.canvas'));
     el.canvas.textContent = t('globe.noWebgl');
@@ -141,12 +177,12 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
     clear(el.legendBody);
     lastUnit = undefined;
     if (activeLayer === 'mola') {
-      const stops = [[-8.2, '#33405c'], [-4, '#527a8e'], [0, '#acc2a1'], [4, '#d7bb82'], [8, '#b87550'], [12, '#a15141'], [17, '#da9b79'], [21.2, '#fff0dc']];
+      const stops = flat ? [[-8, '#1d314c'], [-1.4, '#277883'], [1, '#6b9481'], [6.4, '#af8a58'], [13.9, '#d6a26c'], [22, '#ffe9cc']] : [[-8.2, '#33405c'], [-4, '#527a8e'], [0, '#acc2a1'], [4, '#d7bb82'], [8, '#b87550'], [12, '#a15141'], [17, '#da9b79'], [21.2, '#fff0dc']];
       const min = stops[0][0], max = stops[stops.length - 1][0], pct = (km) => (100 * (km - min)) / (max - min);
       el.legendBody.append(
         h('div', { class: 'g-ramp', style: `background:linear-gradient(90deg, ${stops.map(([km, c]) => `${c} ${pct(km)}%`).join(', ')})`, 'aria-hidden': 'true' }),
         h('ol', { class: 'g-ticks', 'aria-label': t('globe.elevationAxis') }, ...[min, 0, 8, 15, max].map((km) => h('li', { style: `left:${pct(km)}%` }, String(km).replace('-', '−')))),
-        h('p', {}, t('globe.gridNote')));
+        h('p', {}, t('explore.multiGrid')));
     } else if (activeLayer === 'geology') {
       el.unitNow = h('p', { class: 'g-unit-now' });
       const list = h('ul', {}, ...meta.geology.units.map((u, i) => h('li', { 'data-unit': String(i + 1) }, h('span', { class: 'g-swatch', style: `background:${u.color}`, 'aria-hidden': 'true' }), `${u.code} · ${u[i18n.lang] ?? u.en}`)));
@@ -201,12 +237,36 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
       key === selection.key || (lat >= south && lat <= north && lon >= west && lon <= east));
     el.surveyName.textContent = selection.key ? t(`place.${selection.key}`) :
       coordinate(selection.point.lat, 'dir.N', 'dir.S') + ' · ' + coordinate(selection.point.lon, 'dir.E', 'dir.W');
+    const terrain = selection.terrain;
+    el.pointTerrain.textContent = terrain === undefined ? t('explore.sampling') :
+      terrain?.elevationM == null ? t('explore.sampleGap') : t('explore.sample', {
+        height: terrain.elevationM.toLocaleString(i18n.lang), slope: terrain.slopeDeg == null ? '—' :
+          terrain.slopeDeg.toLocaleString(i18n.lang, { maximumFractionDigits: 1 }) + '°' });
+    el.pointUnit.hidden = !terrain?.unit;
+    if (terrain?.unit) el.pointUnit.textContent = t('explore.unit', { name: terrain.unit[i18n.lang], code: terrain.unit.code });
+    el.pin.disabled = terrain?.elevationM == null && !pinned;
+    el.pin.textContent = t(pinned ? 'explore.unpin' : 'explore.pin');
+    el.comparison.hidden = !pinned;
+    if (pinned) {
+      const ref = pinned.key ? t(`place.${pinned.key}`) : coordinate(pinned.point.lat, 'dir.N', 'dir.S') + ' · ' +
+        coordinate(pinned.point.lon, 'dir.E', 'dir.W');
+      el.comparison.textContent = t('explore.pinned', { name: ref, height: pinned.terrain.elevationM.toLocaleString(i18n.lang),
+        slope: pinned.terrain.slopeDeg?.toLocaleString(i18n.lang, { maximumFractionDigits: 1 }) ?? '—' });
+    }
     el.surveyInfo.replaceChildren(surveyEvidence(i18n, site));
   }
 
   function selectPoint(point, key = null) {
     if (point && (!Number.isFinite(point.lat) || Math.abs(point.lat) > 90 || !Number.isFinite(point.lon))) return;
     selection = point ? { key, point: { lat: point.lat, lon: ((point.lon + 180) % 360 + 360) % 360 - 180 } } : null;
+    const chosen = selection;
+    if (chosen) {
+      Promise.resolve(onProbe?.(chosen.point)).catch(() => null).then(terrain => {
+        if (chosen !== selection) return;
+        chosen.terrain = terrain ?? null;
+        renderSelection();
+      });
+    }
     flatMap?.showSelection(selection?.point);
     renderSelection();
     renderCoverage();
@@ -225,7 +285,7 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
     if (!selection || !surveyReady) return;
     showPlaces(false);
     showLayers(false);
-    onOpenArea?.({ ...selection, base: MAP_BASES[activeLayer] });
+    onOpenArea?.({ ...selection, intent, base: MAP_BASES[activeLayer] });
   }
 
   function renderCoverage() {
@@ -285,6 +345,7 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
     syncFlatSites();
     flatMap.showSelection(selection?.point);
     flatMap.invalidate();
+    globe?.pause();
     el.status.hidden = true;
     [el.placesToggle, el.reset, el.zoomIn, el.zoomOut, el.layersToggle].forEach((b) => { b.disabled = false; });
     renderCoverage();
@@ -295,6 +356,7 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
   function useGlobe() {
     if (!globe) return;
     flat = false;
+    globe.resume();
     delete el.stage.dataset.flat;
     el.flat.hidden = true;
     el.canvas.hidden = false;
@@ -319,6 +381,7 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
       }
       if (request !== layerRequest) return;
       activeLayer = key;
+      if (flat) flatMap.setDetailLayer(key);
       layerError = null;
     } catch (err) {
       if (request !== layerRequest) return;
@@ -336,15 +399,44 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
     }
   }
 
+  function distanceLabel(m) {
+    const km = m >= 1000;
+    return (km ? m / 1000 : m).toLocaleString(i18n.lang, { maximumFractionDigits: 1 }) + (km ? ' km' : ' m');
+  }
+  function updateScale(screenM, visual) {
+    if (!(screenM > 0 && Number.isFinite(screenM))) return;
+    const nominal = screenM * 100, order = 10 ** Math.floor(Math.log10(nominal));
+    const length = Math.max(...[1, 2, 5].filter(n => n * order <= nominal)) * order;
+    // In the geographic 2D view the scale bar measures east-west at its centre.
+    el.scaleText.value = distanceLabel(length);
+    el.scaleBar.style.width = (length / screenM).toFixed(1) + 'px';
+    const optical = activeLayer === 'viking';
+    const gridWidth = { mola: flat ? 1920 : meta.mola.width, slope: 1920, geology: meta.geology.width,
+      dust: dustProduct === 'frequency' ? 180 : 120, viking: visual.width ?? meta.viking.fullSize[0] }[activeLayer];
+    const pitch = visual.demPitch || optical && visual.ctxPitch || (2 * Math.PI * 3396190 / gridWidth);
+    const credit = optical && visual.ctxPitch;
+    const info = layerInfo(activeLayer);
+    el.source.textContent = visual.demPitch ? 'MOLA / HRSC · USGS' : credit ? 'CTX · NASA/JPL/MSSS/Caltech' : info.title;
+    el.source.href = visual.demPitch ? 'https://astro.arcgis.com/arcgis/rest/services/OnMars/MDEM200M/ImageServer' : credit ? 'https://murray-lab.caltech.edu/CTX/' : info.src;
+    el.credit.textContent = visual.demPitch ? 'NASA / ESA · Esri' : credit ? 'MRO · Murray Lab / Esri' : info.credit;
+    el.resolution.textContent = t('explore.resolution', { screen: distanceLabel(screenM), grid: distanceLabel(pitch) }) +
+      (visual.tileState ? ' · ' + t(`explore.tile.${visual.tileState}`) : '');
+    el.resolution.title = t('explore.resolutionHelp');
+  }
+
   function onFlatMove() {
     if (!flat || !flatMap) return;
     const { lat, lon } = flatMap.center();
+    const metrics = flatMap.metrics();
+    updateScale(metrics.screenM * Math.max(0.0001, Math.cos(lat * Math.PI / 180)), metrics);
+    el.zoomIn.disabled = metrics.zoom >= 16;
+    el.zoomOut.disabled = metrics.zoom <= -1;
     el.coords.value = coordinate(lat, 'dir.N', 'dir.S') + ' · ' + coordinate(((lon + 180) % 360 + 360) % 360 - 180, 'dir.E', 'dir.W');
     el.detail.hidden = activeLayer !== 'dust';
     if (!el.detail.hidden) updateDustReadout(lat, lon);
   }
 
-  function coordinate(value, pos, neg) { return `${Math.abs(value).toFixed(1).padStart(4, '0')}° ${value < -0.05 ? t(neg) : t(pos)}`; }
+  function coordinate(value, pos, neg) { const decimals = (flat ? flatMap?.metrics().zoom >= 9 : globe?.camera.distance < 1.015) ? 4 : 1; return `${Math.abs(value).toFixed(decimals).padStart(4, '0')}° ${value < 0 ? t(neg) : t(pos)}`; }
 
   function updateDustReadout(lat, lon) {
     const dust = dustMaps.readout(dustProduct, dustBin, lat, lon);
@@ -363,16 +455,13 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
     const side = Math.min(el.canvas.clientWidth, el.canvas.clientHeight);
     if (side) {
       const kmPerPx = (2 * globe.perspective * (camera.distance - 1) * globe.marsRadiusKm) / side;
-      const nominal = kmPerPx * 112, order = 10 ** Math.floor(Math.log10(nominal));
-      const km = Math.max(...[1, 2, 5].filter((s) => s * order <= nominal)) * order;
-      el.scaleText.value = `${km.toLocaleString(i18n.lang)} km`;
-      el.scaleBar.style.width = `${(km / kmPerPx).toFixed(1)}px`;
+      updateScale(kmPerPx * 1000, globe.visualDetail);
     }
     el.zoomIn.disabled = camera.distance <= globe.range.min;
     el.zoomOut.disabled = camera.distance >= globe.range.max;
     const sample = globe.sampleCenter();
     el.detail.hidden = activeLayer !== 'mola' && activeLayer !== 'dust';
-    if ('elevationKm' in sample) el.detail.value = t('globe.elevationKm', { km: sample.elevationKm.toFixed(1) });
+    if ('elevationKm' in sample) el.detail.value = t('globe.elevationKm', { km: sample.elevationKm.toLocaleString(i18n.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
     if (activeLayer === 'dust') updateDustReadout(camera.lat, camera.lon);
     if ('unitIndex' in sample && el.unitNow && sample.unitIndex !== lastUnit) {
       lastUnit = sample.unitIndex;
@@ -415,6 +504,7 @@ export function createGlobeView(root, { i18n, assetBase, dustMaps, meta, onOpenA
           { lat: south, lon: east }, { lat: south, lon: west }], button, polygon });
       }
       surveyReady = mayPlan;
+      if (selection && mayPlan) selectPoint(selection.point, selection.key);
       el.surveyAvailability.hidden = mayPlan;
       setTexts();
     },

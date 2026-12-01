@@ -43,6 +43,8 @@ export function saveScenario(data, state) {
     } } : orbital ? { result: {
       kind: orbital.method, source: orbital.source, sourceId: orbital.sourceId, resolutionM: orbital.overviewM,
       distanceM: orbital.distanceM, reasons: orbital.reasons,
+      ...(orbital.back ? { backM: orbital.back.distanceM, totalM: orbital.distanceM + orbital.back.distanceM } : {}),
+      ...(orbital.diversion ? { earlyReturn: { percent: orbital.returnPercent, atM: orbital.diversion.atM, backM: orbital.diversion.distanceM, position: orbital.diversion.position } } : {}),
     } } : {}),
     ...(state.surveyArea ? { surveyPoint: state.surveyArea.point } : {}),
     ...(state.draft ? { mode: state.mode, draft: state.draft, freeCalculated: Boolean(state.freeRoute || state.orbitalRoute) } : {}),
@@ -87,6 +89,7 @@ export function readScenario(data, saved) {
     mode: saved.mode, draft: d && { landing: clean(d.landing), shelter: clean(d.shelter), target: clean(d.target), targetId: d.targetId, task: d.task,
       ...(d.stationIds ? { stationIds: [...stationIds] } : {}) },
     surveyPoint: clean(surveyPoint), selectedItinerary,
+    returnPercent: between(saved.result?.earlyReturn?.percent, 0, 100) ? saved.result.earlyReturn.percent : null,
     freeCalculated: saved.freeCalculated === true,
     options: Object.fromEntries(fields.map((key) => [key, o[key]])), paceKey: saved.paceKey,
     itinerary: { routeId: i.routeId, distanceM: i.distanceM, marginView: i.marginView, resolutionM: i.resolutionM,

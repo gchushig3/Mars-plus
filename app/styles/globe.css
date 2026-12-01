@@ -67,6 +67,14 @@
 .globe-view .g-slope-key { list-style: none; padding: 0; margin: .6rem 0 0; display: flex; flex-wrap: wrap; gap: .5rem .78rem; }
 .globe-view .g-slope-key li { display: flex; gap: .36rem; align-items: center; white-space: nowrap; }
 
+.globe-view .g-point-unit { margin: .15rem 0; font-size: .84rem; }
+.globe-view .g-point-terrain { margin: .28rem 0; color: var(--g-peach); font-size: .84rem; line-height: 1.4; }
+.globe-view .g-survey-selected > button { justify-self: start; margin: .18rem 0; font-size: .8rem; }
+.globe-view .g-survey select { width: 100%; min-height: 2.45rem; margin-bottom: .5rem; padding: .35rem .5rem; border-radius: .5rem; background: var(--g-ink); color: var(--g-paper); border: 1px solid var(--g-line); font: inherit; }
+.globe-view .g-intent-note { font-size: .86rem; line-height: 1.42; margin: 0 0 .65rem; }
+.globe-view .g-intent-note a { color: var(--g-peach); }
+.globe-view .g-resolution { font-size: .8rem; color: var(--g-paper); }
+
 /* Round controls (places, reset, zoom) */
 .globe-view .g-controls { position: absolute; z-index: 1; right: var(--g-edge); bottom: var(--g-edge); display: flex; align-items: center; gap: .55rem; }
 .globe-view .g-round, .globe-view .g-zoom button { display: grid; place-items: center; width: 2.85rem; height: 2.85rem; padding: 0; background: transparent; border: 0; border-radius: 50%; color: var(--g-paper); cursor: pointer; }

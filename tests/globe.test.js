@@ -3,6 +3,23 @@
 import { test, assert, assertClose } from './harness.js';
 import { projectSurfacePoint, surfacePointAt, wrapLongitude, GLOBE_ELEVATION_STOPS } from '../app/src/infrastructure/globe/webgl-globe.js';
 
+import { detailWindow } from '../app/src/infrastructure/globe/ctx-detail.js';
+
+test('globe: CTX detail is bounded to measured coverage, zoom levels and wrapped tiles', () => {
+  const window = (lon, lat, m) => detailWindow({ lon, lat }, 1200, 800, m);
+  assert(!window(0, 0, 3000) && !window(0, 88, 10));
+  assert(window(-179.9, 0, 120).key === window(180.1, 0, 120).key);
+  const dem = detailWindow({ lon: 45, lat: 12 }, 1200, 800, 3, 5, 'mola');
+  assert(dem.level === 7 && dem.key !== window(45, 12, 3).key);
+  const coarse = window(2, 3, 350), fine = window(2, 3, 3);
+  assert(coarse.pitch > fine.pitch && fine.level === 12);
+  assert(fine.pitch > 5 && fine.pitch < 5.2);
+  for (const lat of [-87.99, 0, 87.99]) {
+    const w = window(-180, lat, 10);
+    assert(w.top >= 0 && w.top + w.heightTiles <= w.rows && w.widthTiles <= 5);
+  }
+});
+
 const base = '../app/assets/globe/';
 const meta = () => fetch(`${base}globe.json`).then((r) => r.json());
 

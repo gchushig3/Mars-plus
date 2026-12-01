@@ -3,13 +3,15 @@
 // Original renderer, shaders and interaction: MARS+ team (AI-assisted). Ported to an ES module with on-demand
 // binary assets and a callback API for the UI by Claude (AI-assisted); dust raster added with Cursor (used by Henry). Reviewed by the MARS+ team.
 
+import { createSurfaceDetail, detailWindow } from './ctx-detail.js';
+
 const ELEVATION_STOPS = [
   [-8.2, '#33405c'], [-4, '#527a8e'], [0, '#acc2a1'], [4, '#d7bb82'],
   [8, '#b87550'], [12, '#a15141'], [17, '#da9b79'], [21.2, '#fff0dc'],
 ];
 export const GLOBE_ELEVATION_STOPS = ELEVATION_STOPS;
 const OVERVIEW = { lat: 8, lon: 30, distance: 2.92 };
-const RANGE = { min: 1.052, max: 6.4 };
+const RANGE = { min: 1.0007, max: 6.4 };
 const PERSPECTIVE = 0.48;
 const MARS_RADIUS_KM = 3396.19;
 const RAD = Math.PI / 180;
@@ -65,6 +67,8 @@ void main() {
 const FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D uSurface;
+uniform sampler2D uDetail;
+uniform vec4 uDetailRect;
 uniform highp isampler2D uElevation;
 uniform vec2 uSize;
 uniform mat3 uOrientation;
@@ -110,6 +114,14 @@ void main() {
   // Mars Trek's geographic grid runs west to east and north to south.
   vec2 st = vec2(0.5 + atan(planet.z, planet.x) / 6.2831853, 0.5 - asin(clamp(planet.y, -1.0, 1.0)) / 3.1415927);
   vec4 surface = textureLod(uSurface, st, 0.0);
+  vec4 detail = vec4(0.0);
+  if (uDetailRect.z > 0.0) {
+    vec2 uv = vec2(fract(st.x - uDetailRect.x), st.y - uDetailRect.y) / uDetailRect.zw;
+    if (uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0 && abs(planet.y) < 0.999391) {
+      detail = textureLod(uDetail, uv, 0.0);
+      surface.rgb = mix(surface.rgb, detail.rgb, detail.a);
+    }
+  }
   vec3 light = normalize(vec3(-0.58, 0.36, 0.84));
   float illumination = 0.36 + 0.71 * max(dot(normal, light), 0.0);
   float limb = pow(1.0 - max(dot(-ray, normal), 0.0), 3.0);
@@ -127,6 +139,7 @@ void main() {
     float reliefLight = clamp(0.76 + 0.34 * dot(terrainNormal, terrainLight), 0.62, 1.06);
     ground = elevationColor(elevationAt(st) / 1000.0) * reliefLight;
   }
+  if (uMode == 1) ground = mix(ground, detail.rgb, detail.a);
   float alpha = smoothstep(0.0, max(fwidth(hit), .001), hit);
   color = vec4(ground * alpha, alpha);
 }`;
@@ -169,6 +182,25 @@ function createRenderer(gl, canvas) {
   gl.uniform1i(uniform('uSurface'), 0);
   gl.uniform1i(uniform('uElevation'), 1);
   gl.uniform1f(uniform('uPerspective'), PERSPECTIVE);
+
+  const rect = uniform('uDetailRect');
+  gl.uniform1i(uniform('uDetail'), 2);
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  gl.activeTexture(gl.TEXTURE0);
+  function setDetail(image, win, x, y) {
+    if (!win) { gl.uniform4f(rect, 0, 0, 0, 0); return; }
+    gl.activeTexture(gl.TEXTURE2);
+    if (image) gl.texSubImage2D(gl.TEXTURE_2D, 0, x * 512, y * 512, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, win.widthTiles * 512, win.heightTiles * 512, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform4f(rect, win.west / win.cols, win.top / win.rows, win.widthTiles / win.cols, win.heightTiles / win.rows);
+  }
 
   let elevationUploaded = false;
   function setLayer(key, data) {
@@ -215,13 +247,34 @@ function createRenderer(gl, canvas) {
     gl.uniformMatrix3fv(u.orientation, false, [-z, 0, x, -sinLat * x, cosLat, -sinLat * z, cosLat * x, sinLat, cosLat * z]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
-  return { draw, setLayer, showRaster };
+  return { draw, setLayer, showRaster, setDetail, span: gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 2560 ? 5 : 3 };
 }
 
 async function gunzip(url) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
   return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+
+// Share the classified grid between the sphere and point inspection in both views.
+const unitGrids = new Map();
+export function readGeologicUnits(assetBase, meta) {
+  const url = assetBase + meta.file;
+  if (!unitGrids.has(url)) {
+    const load = gunzip(url).then(buffer => {
+      if (buffer.byteLength !== meta.width * meta.height) throw Error('Invalid geologic grid');
+      return new Uint8Array(buffer);
+    }).catch(error => { unitGrids.delete(url); throw error; });
+    unitGrids.set(url, load);
+  }
+  return unitGrids.get(url);
+}
+
+export async function geologicUnitAt(point, assetBase, meta) {
+  const grid = await readGeologicUnits(assetBase, meta);
+  const x = Math.floor((wrapLongitude(point.lon) + 180) / 360 * meta.width);
+  const y = Math.min(meta.height - 1, Math.floor((90 - point.lat) / 180 * meta.height));
+  return meta.units[grid[y * meta.width + x] - 1] ?? null;
 }
 
 // 'load' instead of img.decode(): decode() can stay pending while a page is not being painted (background tabs).
@@ -250,6 +303,8 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
 
   const requestDraw = () => { if (!paused && frame === undefined) frame = requestAnimationFrame(update); };
 
+  const detail = createSurfaceDetail((...args) => renderer?.setDetail(...args), requestDraw);
+
   function update(timestamp) {
     frame = undefined;
     if (!renderer) return;
@@ -262,6 +317,9 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
       if (t < 1) requestDraw();
       else { const done = flight.onArrive; flight = undefined; if (done) done(); }
     }
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    const screenM = 2 * PERSPECTIVE * (camera.distance - 1) * MARS_RADIUS_KM * 1000 / Math.min(width, height);
+    detail.update(['viking', 'mola', 'slope'].includes(activeLayer) && !flight ? detailWindow(camera, width, height, screenM, renderer.span, activeLayer) : null);
     renderer.draw(camera);
     frameListeners.forEach((fn) => fn(camera));
   }
@@ -276,7 +334,7 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
       for (let i = 0; i < n; i++) values[i] = view.getInt16(i * 2, true);
       d = { width: meta.mola.width, height: meta.mola.height, values };
     } else if (key === 'geology') {
-      const indices = new Uint8Array(await gunzip(assetBase + meta.geology.file));
+      const indices = await readGeologicUnits(assetBase, meta.geology);
       const palette = [[0, 0, 0, 0], ...meta.geology.units.map((u) => [...rgbBytes(u.color), 255])];
       const pixels = new Uint8Array(indices.length * 4);
       for (let i = 0; i < indices.length; i++) pixels.set(palette[indices[i]], i * 4);
@@ -312,9 +370,18 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
     }
   }
 
-  function zoom(multiplier) {
+  function zoom(multiplier, clientPoint) {
     flight = undefined;
+    const rect = canvas.getBoundingClientRect();
+    const hit = () => clientPoint && surfacePointAt(clientPoint.x - rect.left, clientPoint.y - rect.top,
+      camera, rect.width, rect.height);
+    const before = hit();
     camera.distance = Math.max(RANGE.min, Math.min(RANGE.max, 1 + (camera.distance - 1) * multiplier));
+    const after = hit();
+    if (before && after) {
+      camera.lon = wrapLongitude(camera.lon + wrapLongitude(before.lon - after.lon));
+      camera.lat = Math.max(-89.99, Math.min(89.99, camera.lat + before.lat - after.lat));
+    }
     zoomListeners.forEach((fn) => fn(multiplier));
     requestDraw();
   }
@@ -347,8 +414,8 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) { const s = span(); if (before > 2 && s > 2) zoom(before / s); }
     else {
-      const visible = (camera.distance * PERSPECTIVE) / Math.min(canvas.clientWidth, canvas.clientHeight);
-      rotate(((e.clientX - prev.x) * visible) / RAD, ((e.clientY - prev.y) * visible) / RAD);
+      const visible = (2 * (camera.distance - 1) * PERSPECTIVE) / Math.min(canvas.clientWidth, canvas.clientHeight);
+      rotate(((e.clientX - prev.x) * visible) / (RAD * Math.max(0.04, Math.cos(camera.lat * RAD))), ((e.clientY - prev.y) * visible) / RAD);
     }
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
@@ -369,12 +436,13 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
     if (!renderer) return;
     e.preventDefault();
     const step = e.deltaY * (e.deltaMode === 0 ? 0.0018 : 0.05);
-    zoom(Math.exp(Math.max(-0.5, Math.min(0.5, step))));
+    zoom(Math.exp(Math.max(-0.5, Math.min(0.5, step))), { x: e.clientX, y: e.clientY });
   }, { passive: false });
   canvas.addEventListener('keydown', (e) => {
     if (!renderer) return;
+    const step = Math.min(8, 5 * (camera.distance - 1));
     const actions = {
-      ArrowLeft: () => rotate(8, 0), ArrowRight: () => rotate(-8, 0), ArrowUp: () => rotate(0, 8), ArrowDown: () => rotate(0, -8),
+      ArrowLeft: () => rotate(step, 0), ArrowRight: () => rotate(-step, 0), ArrowUp: () => rotate(0, step), ArrowDown: () => rotate(0, -step),
       Enter: () => selectionListeners.forEach((fn) => fn({ lat: camera.lat, lon: camera.lon })),
       '+': () => zoom(0.72), '=': () => zoom(0.72), '-': () => zoom(1.39), Home: () => flyTo(OVERVIEW),
     };
@@ -386,6 +454,7 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
   return {
     overview: OVERVIEW, range: RANGE, perspective: PERSPECTIVE, marsRadiusKm: MARS_RADIUS_KM,
     get camera() { return camera; },
+    get visualDetail() { return { width: data.get('viking')?.naturalWidth ?? 2048, ...detail.sample(camera) }; },
     get activeLayer() { return activeLayer; },
 
     /** Creates the renderer and shows the fast Viking texture; the full-resolution texture follows in the background. */
@@ -399,8 +468,9 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
       new ResizeObserver(requestDraw).observe(canvas);
       requestDraw();
       loadImage(assetBase + meta.viking.full).then((full) => {
-        data.set('viking', full);
+        if (full.naturalWidth > gl.getParameter(gl.MAX_TEXTURE_SIZE)) return;
         if (renderer && activeLayer === 'viking') { renderer.setLayer('viking', full); requestDraw(); }
+        data.set('viking', full);
       }).catch(() => { /* the fast texture stays */ });
     },
 
@@ -432,11 +502,13 @@ export function createWebGLGlobe(canvas, { assetBase, meta, reducedMotion }) {
     onZoom(fn) { zoomListeners.add(fn); },
     onSelect(fn) { selectionListeners.add(fn); },
     project(point) { return projectSurfacePoint(point, camera, canvas.clientWidth, canvas.clientHeight); },
-    pause() { paused = true; if (frame !== undefined) { cancelAnimationFrame(frame); frame = undefined; } },
+    pause() { paused = true; detail.update(null); if (frame !== undefined) { cancelAnimationFrame(frame); frame = undefined; } },
     resume() { paused = false; requestDraw(); },
 
     /** Value under the screen centre for the active analytic layer. */
     sampleCenter() {
+      const local = detail.sample(camera);
+      if (activeLayer === 'mola' && local.demPitch) return { elevationKm: local.elevationKm };
       const col = ((camera.lon + 180) / 360), row = ((90 - camera.lat) / 180);
       if (activeLayer === 'mola' && data.has('mola')) {
         const { width, height, values } = data.get('mola');
