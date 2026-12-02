@@ -8,7 +8,9 @@ MARS+ is a Mars explorer and surface traverse planning prototype. Compare planet
 
 > **Versión de trabajo** · [Código de `trabajo/mars-plus`](https://github.com/gchushig3/Mars-plus/tree/trabajo/mars-plus)
 >
-> Para ver esta versión, ejecuta `powershell -ExecutionPolicy Bypass -File tools/dev-server.ps1 -Port 8875` desde el repositorio y abre el [globo actualizado en localhost](http://localhost:8875/app/?lang=es) o el [simulacro de regreso](http://localhost:8875/app/?lang=es&view=local&mode=example&exercise=1).
+> [Globo de la versión de trabajo](https://henryconteron.github.io/mars-plus-preview/?lang=es) · [Simulacro de regreso](https://henryconteron.github.io/mars-plus-preview/?lang=es&view=local&mode=example&exercise=1)
+>
+> Esta vista se publica en GitHub Pages desde `main` de [henryconteron/mars-plus-preview](https://github.com/henryconteron/mars-plus-preview).
 >
 > **Versión pública del equipo, publicada desde `main`** · [Globo](https://gchushig3.github.io/Mars-plus/?lang=es) · [Presentación](https://gchushig3.github.io/Mars-plus/demo/)
 
