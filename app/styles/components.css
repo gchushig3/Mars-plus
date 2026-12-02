@@ -148,6 +148,15 @@ table.data th { color: var(--muted); font-weight: 500; font-size: 12px; }
 /* Astronaut view: concept of a suit/wrist display. High contrast, large type, one route. */
 .astro { position: fixed; inset: 0; z-index: 3000; display: grid; place-items: center; background: rgba(8, 6, 5, 0.94); padding: 16px; }
 .astro[hidden] { display: none; }
+.return-exercise { margin: .9rem 0; padding: .85rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--surface); }
+.return-exercise summary { cursor: pointer; font-weight: 650; }
+.exercise-offline { display: flex; flex-wrap: wrap; gap: .45rem .65rem; align-items: center; margin: .65rem 0; font-size: .86rem; }
+.exercise-fields { display: grid; gap: .2rem .7rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.exercise-fields :is(input, select) { min-width: 0; width: 100%; }
+.exercise-output:not(:empty) { margin-top: .85rem; }
+.exercise-margin { font-size: 1.18rem; color: var(--warn); }
+.exercise-margin[data-status="within"] { color: var(--ok); }
+
 .astro-card { width: min(420px, 100%); text-align: center; border: 2px solid var(--warn); border-radius: 16px; padding: 20px; background: #000; color: #fff; }
 .astro-concept { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
 .astro-title { margin: 0; font-size: 40px; letter-spacing: 0.04em; color: var(--warn); }

@@ -8,6 +8,7 @@ import { withLargeDuneFactor, largeDuneFactor } from '../domain/terrain/params.j
 import { legsOfPlan, stopOfTask } from '../domain/plans/tasks.js';
 import { buildTimeline, positionAt, positionAtDistance, checkpoints, chooseReturn } from '../domain/contingency/contingency.js';
 import { assessReturnScenarios, returnBands, sampleItinerary, summarizeMargin } from '../domain/contingency/return-margin.js';
+import { exerciseMargin } from '../domain/contingency/exercise.js';
 import { dustPolicy, eventRateUGyH } from '../domain/contingency/return-policy.js';
 import { radDay } from '../domain/radiation/dose.js';
 import { profileOf, indexAtDistance, nearestIndex, gradeAt } from '../domain/routing/profile.js';
@@ -359,6 +360,26 @@ export function createMissionService({ repository, solver }) {
       const same = fast && dust && fast.length === dust.length && fast.every(([lon, lat], i) => lon === dust[i][0] && lat === dust[i][1]);
       const alt = choice.policy === 'dust' && fast && !same ? { coords: fast, policy: 'fast' } : null;
       return { position, choice, alt, comparison };
+    },
+
+    async exerciseReturn(prepared, input, alerts) {
+      const { distanceM, uncertaintyM, timeFactor } = input;
+      const totalM = prepared.timeline.distanceM;
+      const first = Math.max(0, distanceM - uncertaintyM);
+      const last = Math.min(totalM, distanceM + uncertaintyM);
+      const policy = alerts.dust ? 'dust' : 'fast';
+      const points = [positionAtDistance(prepared.timeline, first), positionAtDistance(prepared.timeline, last),
+        ...sampleItinerary(prepared.timeline).filter(step => step.startM < last && step.endM > first)];
+      const field = prepared.home ? await ensureReturn(prepared.home) : prepared.fieldId;
+      const lookup = await solver.returnTimes(points, field);
+      if (!lookup.ok) throw new Error(lookup.code);
+      const policyFactor = prepared.paceFactor * (alerts.dust ? dustPolicy(site.params).lowVisibilityPaceFactor : 1);
+      const walkMinutes = lookup.results.map((row, i) => points[i].atHome ? 0 :
+        row[policy] === null ? null : row[policy] * policyFactor);
+      const route = await this.emergencyReturn(prepared, distanceM, alerts);
+      if (route.choice?.noRoute) walkMinutes.push(route.comparison?.[policy] === null ? null : Infinity);
+      else walkMinutes.push(route.choice?.timeMin ?? 0);
+      return { ...exerciseMargin({ ...input, walkMinutes, timeFactor }), first, last, route };
     },
 
     /** Elevation profile of the displayed geometry, with large dunes and gaps in terrain coverage. */

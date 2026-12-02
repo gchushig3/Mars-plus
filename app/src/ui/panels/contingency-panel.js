@@ -4,10 +4,11 @@
 import { targetOf } from '../../application/scenarios.js';
 import { h, clear } from '../../shared/dom.js';
 import { fmt } from '../../shared/format.js';
+import { createReturnExercise } from './return-exercise.js';
 import { planName } from './common.js';
 
 export function createContingencyPanel(el, { i18n, actions, data }) {
-  let alerts, route, custom, waterOptions, margin, slider, where, status, result, farthest, table, tableBlock, astroBtn, overlay;
+  let alerts, route, custom, waterOptions, margin, slider, where, status, result, farthest, table, tableBlock, astroBtn, overlay, exercise;
   const waterChoices = new Map((data.site.waterSites ?? []).flatMap(({ id, name }) => [
     [id, { id, name, kind: 'detour' }], [`${id}-round`, { id, name, kind: 'roundTrip' }],
   ]));
@@ -22,6 +23,7 @@ export function createContingencyPanel(el, { i18n, actions, data }) {
   function build() {
     const { t } = i18n;
     clear(el);
+    exercise = createReturnExercise({ i18n, actions });
     alerts = h('p', { class: 'note', role: 'status' });
     custom = h('option', { value: 'custom' }, routeName('custom'));
     waterOptions = [...waterChoices.keys()].map((id) => h('option', { value: id }, routeName(id)));
@@ -42,6 +44,7 @@ export function createContingencyPanel(el, { i18n, actions, data }) {
     el.append(
       h('h2', {}, t('emergency.title')),
       h('p', { class: 'lead' }, t('emergency.lead')),
+      exercise.root,
       alerts, h('a', { href: '#panel-plans' }, t('emergency.selectData')),
       h('label', { class: 'field' }, t('emergency.itinerary'), route),
       h('label', { class: 'field' }, t('emergency.marginLabel'), margin),
@@ -92,6 +95,7 @@ export function createContingencyPanel(el, { i18n, actions, data }) {
     route.value = e.routeId;
     margin.value = e.marginView;
     const prepared = e.prepared;
+    exercise.update(prepared);
     slider.disabled = !prepared;
     astroBtn.disabled = !e.show || !e.result?.choice || e.result.choice.noRoute;
     status.className = `status${e.status === 'error' ? ' bad' : ''}`;

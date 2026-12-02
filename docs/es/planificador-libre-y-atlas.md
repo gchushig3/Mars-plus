@@ -18,6 +18,12 @@ La óptica cambia del mosaico Viking en color a imágenes CTX en gris. CTX V01 c
 
 El relieve y la pendiente cambian de MOLA general al DEM combinado MOLA/HRSC v2, con cuadrícula de origen de 200 m. El servidor publica diferentes niveles de detalle. El lector interpola el centro entre cuatro vértices válidos y calcula la pendiente con diferencias de altura este-oeste y norte-sur. La visualización de detalle se limita a latitudes menores de 88° en valor absoluto. El color del relieve incluye sombreado ilustrativo. La ficha del punto conserva la cuadrícula regional MOLA para comparar lugares con una base común. [USGS, NASA y ESA · servicio de elevación](https://astro.arcgis.com/arcgis/rest/services/OnMars/MDEM200M/ImageServer)
 
+## Simulacro de regreso en Jezero
+
+En **Regreso de emergencia → Simulacro de regreso**, indica la distancia recorrida y su incertidumbre a lo largo del itinerario. El simulacro evalúa las celdas que cruza ese intervalo y toma el tiempo de vuelta más alto entre las posiciones evaluadas. Suma el tiempo de ingreso al refugio y resta ese total y la reserva del tiempo disponible del traje. La posición marcada muestra la ruta asociada a esa ubicación. La opción de marcha lenta aumenta el tiempo estimado. La incertidumbre transversal, el estado real del traje y el bloqueo de caminos quedan fuera de este ejercicio. [NASA · Concepto de operaciones de EVA](https://ntrs.nasa.gov/citations/20240011450)
+
+Para practicar con la conexión cortada, abre **Guardar Jezero para usar sin conexión** mientras tengas internet y espera la confirmación. En ese mismo navegador puedes recargar la página y usar el relieve, las rutas y los escenarios almacenados para Issole y Rimplas. Las teselas remotas de detalle y las fuentes externas requieren conexión. Los tiempos y escenarios son para entrenamiento. La prueba de campo con tripulación y equipo representativos sigue pendiente.
+
 ## Regreso desde el camino
 
 En un recorrido orbital resuelto sobre terreno, la vuelta al refugio se calcula con otra búsqueda sobre el mismo modelo, invirtiendo origen y destino. Para probar una interrupción, mueve **Posición en la ida** y pulsa **Calcular regreso desde aquí**. El marcador indica el vértice más cercano por distancia recorrida. La ficha muestra su distancia efectiva desde la salida y el trayecto calculado hasta el refugio. En recorridos de referencia, la aplicación solo informa la distancia geométrica de ida y vuelta.

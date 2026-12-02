@@ -1,5 +1,6 @@
 // AI-assisted (Claude). Reviewed by the MARS+ team.
 // Phase 5C: emergency return during the EVA (solar particle event, dust storm, or both).
+import { exerciseMargin } from '../app/src/domain/contingency/exercise.js';
 import { test, assert, assertClose, assertEqual } from './harness.js';
 import { buildCostModel } from '../app/src/domain/terrain/cost.js';
 import { routeStats } from '../app/src/domain/routing/route-stats.js';
@@ -27,6 +28,14 @@ async function setup() {
   ready = { f, site, core, prep, grid };
   return ready;
 }
+
+test('exercise: budget includes entry, reserve and worst walk across position interval', () => {
+  const input = { walkMinutes: [20, 25, 15], timeFactor: 1.25, entryMinutes: 8, reserveMinutes: 10, suitMinutes: 45 };
+  const result = exerciseMargin(input);
+  assert(result.status === 'over' && result.insideMin === 39.25 && result.marginMin === -4.25);
+  assert(exerciseMargin({ ...input, walkMinutes: [20, null] }).status === 'unknown');
+  assert(exerciseMargin({ ...input, walkMinutes: [20, Infinity] }).status === 'unreachable');
+});
 
 const k = (f) => ({ paceFactor: 1, lowVisibilityPaceFactor: dustPolicy(f.params).lowVisibilityPaceFactor, backgroundUGyH: f.radiation.backgroundUGyH, eventUGyH: eventRateUGyH(f.params, f.radiation) });
 

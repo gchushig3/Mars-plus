@@ -478,6 +478,14 @@ async function main() {
       store.set({ paceKey: key });
       actions.setOption({ paceFactor: data.params.pace[key] });
     },
+    evaluateReturnExercise: (prepared, input, alerts) => service.exerciseReturn(prepared, input, alerts),
+    showExerciseRoute(result) {
+      store.set(s => ({ emergency: { ...s.emergency, exerciseRoute: result } }));
+    },
+    fitExerciseRoute() {
+      map.fitRoute(store.get().emergency.exerciseRoute?.choice?.coords);
+      document.getElementById('map').scrollIntoView({ block: 'nearest' });
+    },
     /** Emergency return: alert conditions, itinerary and distance walked. */
     setEmergency(patch) {
       const prev = store.get().emergency;
@@ -555,7 +563,7 @@ async function main() {
     const id = ++preparationSeq;
     ++emergencySeq;
     const ready = routeId && (!free || detour) && (routeId !== 'custom' || customCoords?.length > 1) && (!isWater || detour);
-    store.set((st) => ({ emergency: { ...st.emergency, prepared: null, result: null, farthest: null, rows: null,
+    store.set((st) => ({ emergency: { ...st.emergency, prepared: null, result: null, exerciseRoute: null, farthest: null, rows: null,
       status: ready ? 'preparing' : 'unavailable' } }));
     if (!ready) return;
     try {
@@ -738,8 +746,9 @@ async function main() {
   }
 
   function renderEmergency(e) {
-    map.showEmergencyReturn((e.show || e.marginView !== 'off') && e.result && {
-      position: e.result.position, coords: e.result.choice?.coords, policy: e.result.choice?.policy, alt: e.result.alt,
+    const result = e.exerciseRoute ?? ((e.show || e.marginView !== 'off') ? e.result : null);
+    map.showEmergencyReturn(e.prepared && result && {
+      position: result.position, coords: result.choice?.coords, policy: result.choice?.policy, alt: result.alt,
       itinerary: e.marginView === 'off'
         ? e.prepared.timeline.segments.filter(({ kind }) => kind === 'walk') : [],
       label: i18n.t('emergency.crewHere'),
@@ -809,7 +818,7 @@ async function main() {
     if (s.comparison !== last.comparison) map.showAlternatives(s.comparison.visible ? s.comparison.result?.rows : null);
     if (s.emergency.prepared !== last.emergency?.prepared || s.emergency.marginView !== last.emergency?.marginView ||
         s.emergency.alerts.dust !== last.emergency?.alerts.dust) renderReturnMargin(s.emergency);
-    if (s.emergency.result !== last.emergency?.result || s.emergency.show !== last.emergency?.show ||
+    if (s.emergency.exerciseRoute !== last.emergency?.exerciseRoute || s.emergency.result !== last.emergency?.result || s.emergency.show !== last.emergency?.show ||
         s.emergency.marginView !== last.emergency?.marginView) {
       renderEmergency(s.emergency);
     }
@@ -842,7 +851,11 @@ async function main() {
   map.setPoint('B', last.pointB);
   if (last.pointA && last.pointB) computeIfReady();
   loading.remove();
-  if (store.get().view === 'local' && welcome.shouldShowOnLoad()) welcome.open();
+  if (store.get().view === 'local' && request.has('exercise')) {
+    const exercise = document.getElementById('return-exercise');
+    exercise.open = true;
+    requestAnimationFrame(() => exercise.scrollIntoView({ block: 'start' }));
+  } else if (store.get().view === 'local' && welcome.shouldShowOnLoad()) welcome.open();
   service.whenRoutingReady().then(() => store.set({ routingReady: true })).catch((err) => { console.error(err); store.set({ routingReady: 'error' }); });
   service.preparePlanMargins().then(() => actions.setOption({})).catch((err) => console.error(err));
   service.traverseValidation().then((v) => store.set({ traverseValidation: v })).catch((err) => console.error(err));

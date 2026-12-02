@@ -23,6 +23,8 @@
 | Mars Dust Activity Database v1.1, MY28–MY32 (storm frequency) | Battalio & Wang 2021, Icarus 354; Zenodo doi:10.5281/zenodo.7480334 | CC BY 4.0 |
 | Mastcam-Z 880 nm optical depth at Jezero (dust alert) | M. Lemmon, Mendeley Data doi:10.17632/gktjp9jptb.2 (marked PRELIMINARY by its author) | CC BY 4.0 |
 
+[Leaflet 1.9.4](https://leafletjs.com/) is bundled locally for offline maps under the [BSD 2-Clause License](app/assets/vendor/leaflet/LICENSE).
+
 ## Globe and logo
 - **3D globe:** built by the MARS+ team with AI assistance; integrated into the app by Claude.
 - **MARS+ logo:** an **AI-generated image**. It is published with a visible "AI-generated image" label, as the Space Apps rules require.
